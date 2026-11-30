@@ -2555,6 +2555,18 @@ export const DIRECT_LAUNCH_HOOK_ON_ROBINHOOD =
 // HookPot
 export const HOOK_POT_ON_ROBINHOOD =
   '0x2b90d9d9be5279ca20ccf89ed537be26a805a0cc';
+// Callpad fee hook (ROUTE-2920): constant 1% fee, own pool liquidity
+export const CALLPAD_HOOK_ON_ROBINHOOD =
+  '0x68a61d62372327f67d09c4877b10306c93e1a0cc';
+// Liquidmint fee hook (ROUTE-2984): 30 s launch tax, then 1%, own liquidity
+export const LIQUIDMINT_FEE_HOOK_ON_ROBINHOOD =
+  '0x72a21ba458e1a1b191ac0c4e8eeebe1ea600a2cc';
+// PrimeHash fee hook (ROUTE-2979): constant 3% fee, own pool liquidity
+export const PRIME_HASH_HOOK_ON_MAINNET =
+  '0x22fc32f6abf32ec820207dd6751a9334cee320cc';
+// SwapAndSpray hook (ROUTE-3086): zero delta on empty hookData, own liquidity
+export const SWAP_AND_SPRAY_HOOK_ON_BASE =
+  '0xd5a632a1f24231847f3c0be6adecf209c1830044';
 // YieldHook (ROUTE-3037, Yield Fields): ETH/YIELD fee-on-top tax in ETH, caps
 // fixed by constants (buy base 5%, sell base 5%, sell cap 20%); one-shot launch
 // buy tax 90% decaying to the base over 6h.
@@ -2742,6 +2754,7 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     VOLATILITY_GUARD_HOOK_V8_ON_MAINNET,
     STUUS_MIN_BUY_HOOK_ON_MAINNET,
     BANKR_LAUNCH_HOOK,
+    PRIME_HASH_HOOK_ON_MAINNET,
     ...(AGG_HOOKS_REVERSE_LOOKUP.get(ChainId.MAINNET)?.keys() ?? []),
   ],
   [ChainId.GOERLI]: [ADDRESS_ZERO],
@@ -3026,6 +3039,7 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     FLASH_PERPS_V5_HOOK_ON_BASE,
     APEFUN_LAUNCH_FEE_HOOK_ON_BASE,
     TAX_HOOK_V2_ON_BASE,
+    SWAP_AND_SPRAY_HOOK_ON_BASE,
     ...(AGG_HOOKS_REVERSE_LOOKUP.get(ChainId.BASE)?.keys() ?? []),
   ],
   [ChainId.ZORA]: [ADDRESS_ZERO, AEGIS_DFM_ON_ZORA],
@@ -3089,6 +3103,8 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     BURN_RISE_HOOK_ON_ROBINHOOD,
     DIRECT_LAUNCH_HOOK_ON_ROBINHOOD,
     HOOK_POT_ON_ROBINHOOD,
+    CALLPAD_HOOK_ON_ROBINHOOD,
+    LIQUIDMINT_FEE_HOOK_ON_ROBINHOOD,
     YIELD_FIELDS_HOOK_ON_ROBINHOOD,
     INCOME_MARKET_HOOK_1000_ON_ROBINHOOD,
     SOVRN_HOOK_ON_ROBINHOOD,
