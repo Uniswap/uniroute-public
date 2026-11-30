@@ -2555,6 +2555,11 @@ export const DIRECT_LAUNCH_HOOK_ON_ROBINHOOD =
 // HookPot
 export const HOOK_POT_ON_ROBINHOOD =
   '0x2b90d9d9be5279ca20ccf89ed537be26a805a0cc';
+// YieldHook (ROUTE-3037, Yield Fields): ETH/YIELD fee-on-top tax in ETH, caps
+// fixed by constants (buy base 5%, sell base 5%, sell cap 20%); one-shot launch
+// buy tax 90% decaying to the base over 6h.
+export const YIELD_FIELDS_HOOK_ON_ROBINHOOD =
+  '0xb17f8f2028325be1ec3e2157e215c4107eae9fec';
 // POOLZ
 export const POOLZ_FEE_HOOK_ON_ROBINHOOD =
   '0x4d51f3c2be02329c3270ce32ce1b38bd7fc620cc';
@@ -3084,6 +3089,7 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     BURN_RISE_HOOK_ON_ROBINHOOD,
     DIRECT_LAUNCH_HOOK_ON_ROBINHOOD,
     HOOK_POT_ON_ROBINHOOD,
+    YIELD_FIELDS_HOOK_ON_ROBINHOOD,
     INCOME_MARKET_HOOK_1000_ON_ROBINHOOD,
     SOVRN_HOOK_ON_ROBINHOOD,
     UP_ONLY_HOOK_ON_ROBINHOOD,
