@@ -2,7 +2,6 @@ import {describe, expect, it} from 'vitest';
 import {InMemoryRedisCache} from '@uniswap/lib-cache/redis';
 import {buildTestContext} from '@uniswap/lib-testhelpers';
 import {Context} from '@uniswap/lib-uni/context';
-import {TokenList} from '@uniswap/token-lists';
 import {JsonRpcProvider} from '@ethersproject/providers';
 import {UniRouteBL} from './UniRouteBL';
 import {QuoteRequestValidator} from './QuoteRequestValidator';
@@ -194,9 +193,7 @@ describe('UniRouteBL.quote routing block list', () => {
     };
     const redisCache = new InMemoryRedisCache<string, string>();
     const chainRepository = new HardcodedChainRepository();
-    const tokenProvider = new TokenProvider(
-      new InMemoryRedisCache<string, TokenList>()
-    );
+    const tokenProvider = new TokenProvider();
     const routeRepository = new UniRoutesRepository(
       new RouteFinder(config),
       poolDiscoverer,

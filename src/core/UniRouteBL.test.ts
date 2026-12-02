@@ -114,7 +114,6 @@ import {
 import {NoOpMessageQueue} from 'src/lib/queue';
 import {HooksOptions} from '../models/hooks/HooksOptions';
 import {TokenProvider} from 'src/stores/token/provider/TokenProvider';
-import {TokenList} from '@uniswap/token-lists';
 import {UsdBucket} from '../stores/route/uniroutes/usdBucketUtils';
 import {ADDRESS_ZERO} from '@uniswap/v3-sdk';
 import {HandlerContext, createHandlerContext} from '@connectrpc/connect';
@@ -734,9 +733,7 @@ describe('UniRouteBL', () => {
     },
   };
   const chainRepository = new HardcodedChainRepository();
-  const tokenProvider = new TokenProvider(
-    new InMemoryRedisCache<string, TokenList>()
-  );
+  const tokenProvider = new TokenProvider();
   const quoteRequestValidator = new QuoteRequestValidator(
     chainRepository,
     tokenProvider
