@@ -20,6 +20,8 @@ import {Address} from '../../models/address/Address';
 import {ErrorNotFound, IRedisCache} from '@uniswap/lib-cache';
 import {HooksOptions} from '../../models/hooks/HooksOptions';
 import {RouteNamespaceContext} from '../../models/hooks/namespaces';
+import {hooksAdmittedByNamespaces} from '../../models/hooks/hooksAdmittedByNamespaces';
+import {dropUnadmittedHookPools} from './unadmittedHookPools';
 import {getMaxFilteredPoolCount} from './TopPoolsSelector';
 import {FeatureGatedTokensRepository} from '../../stores/compliance/FeatureGatedTokensRepository';
 import {CanonicalPools} from '../../lib/CanonicalPools';
@@ -82,6 +84,9 @@ export const DEFERRED_SNAPSHOT_RETRY_TTL_SECONDS = 60;
 
 const METRIC_CACHED_POOLS_FOR_TOKENS_BLOCKED_ROUTING_TOKEN_POOL =
   buildMetricKey('PoolDiscoverer.getPoolsForTokens.BlockedRoutingTokenPool');
+const METRIC_CACHED_POOLS_FOR_TOKENS_UNADMITTED_HOOK_POOL = buildMetricKey(
+  'PoolDiscoverer.getPoolsForTokens.UnadmittedHookPool'
+);
 
 // On the memo + skip-reparse path the getPools cache holds this prefix plus a
 // per-load counter instead of the JSON-stringified snapshot: that string was
@@ -1070,9 +1075,10 @@ export abstract class BaseCachingPoolDiscoverer<
     const degradedReasons: DiscoveryDegradedReason[] = [];
     let failedProbeCount = 0;
     // An entry stored empty is a short-lived negative entry and is served
-    // as-is. A non-empty entry that the filters below empty out is
-    // re-derived instead, since those filters reflect state newer than the
-    // entry.
+    // as-is. A non-empty entry that the global filters below (block/deny,
+    // canonical) empty out is re-derived instead, since those reflect state
+    // newer than the entry. The per-host hook-admission drop is excluded from
+    // this: it filters what is served but never forces a re-derive (see below).
     let cachedEntryUsable = false;
     try {
       // Cache READ also honors the directive — CallerOptOut means bypass
@@ -1188,8 +1194,35 @@ export abstract class BaseCachingPoolDiscoverer<
               ),
               chainId
             );
+            // Usability is decided on the list as it stands *before* the
+            // hook-admission drop below. The block/deny and canonical filters
+            // above reflect newer global state, so an entry they empty is
+            // re-derived. The hook-admission drop is per host — each host
+            // enumerates the trusted ZLCA factories itself — so it must not
+            // flip the entry unusable: re-deriving would overwrite the shared
+            // cache entry with this host's snapshot-limited view and starve
+            // hosts that have already discovered the hook (e.g. a new static
+            // wrap hook mid rolling-deploy, or a factory hook a host's first
+            // refresh has not seen yet). Mirrors isUnadmittedHookDropHostLocal
+            // on the route cache: keep the entry, serve the filtered list
+            // (even if empty), and do not write.
             cachedEntryUsable =
               cachedPools.length === 0 || retrievedPools.length > 0;
+            // Hook admission is per host (each enumerates the trusted ZLCA
+            // factories itself), so it is re-checked here too: see
+            // dropUnadmittedHookPools.
+            const admitted = dropUnadmittedHookPools(
+              retrievedPools,
+              chainId,
+              hooksAdmittedByNamespaces(nsCtx)
+            );
+            retrievedPools = admitted.pools;
+            RoutingBlockList.countDroppedPools(
+              chainId,
+              admitted.dropped,
+              ctx,
+              METRIC_CACHED_POOLS_FOR_TOKENS_UNADMITTED_HOOK_POOL
+            );
             ctx.logger.debug(
               `[${this.discovererName}] Retrieved ${protocol} pools for tokens from cache`,
               {

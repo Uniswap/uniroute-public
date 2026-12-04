@@ -52,8 +52,8 @@ describe('isPoolFeeDynamic', () => {
     expect(
       isPoolFeeDynamic({
         ...pool(dynamicPoolId),
-        token0: {id: tokenB, decimals: '18'},
-        token1: {id: tokenA, decimals: '18'},
+        token0: {id: tokenB},
+        token1: {id: tokenA},
       })
     ).toBe(true);
   });

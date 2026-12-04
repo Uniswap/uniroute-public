@@ -6,6 +6,8 @@ import {ChainId} from '@uniswap/sdk-core';
 import {ADDRESS_ZERO} from '@uniswap/router-sdk';
 import {ChainId as UniRouteChainId} from '../../config';
 import {
+  getDynamicSettleBeforeSwapHooks,
+  getDynamicZlcaHookFlags,
   getDynamicZlcaHooks,
   getDynamicZlcaHooksVersion,
 } from './dynamicZlcaHooks';
@@ -1345,14 +1347,19 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
   },
 };
 
+// The static registry wins over a factory-discovered (dynamic) hook's
+// inherited flags, matching zlcaHookGasAdjustment's gas precedence.
+
 /** Whether `hooks` on `chainId` is a ZLCA hook flagged `sqrtPriceFromQuoter`. */
 export function isZlcaHookPricedFromQuoter(
   chainId: number,
   hooks: string
 ): boolean {
+  const hookLower = hooks.toLowerCase();
+  const config = ZLCA_HOOKS_PER_CHAIN[chainId]?.[hookLower];
+  if (config) return config.sqrtPriceFromQuoter === true;
   return (
-    ZLCA_HOOKS_PER_CHAIN[chainId]?.[hooks.toLowerCase()]
-      ?.sqrtPriceFromQuoter === true
+    getDynamicZlcaHookFlags(chainId, hookLower)?.sqrtPriceFromQuoter === true
   );
 }
 
@@ -1361,29 +1368,43 @@ export function isZlcaHookSettleBeforeSwap(
   chainId: number,
   hooks: string
 ): boolean {
-  return (
-    ZLCA_HOOKS_PER_CHAIN[chainId]?.[hooks.toLowerCase()]?.settleBeforeSwap ===
-    true
-  );
+  const hookLower = hooks.toLowerCase();
+  const config = ZLCA_HOOKS_PER_CHAIN[chainId]?.[hookLower];
+  if (config) return config.settleBeforeSwap === true;
+  return getDynamicZlcaHookFlags(chainId, hookLower)?.settleBeforeSwap === true;
 }
 
-/** The lowercased ZLCA hooks on `chainId` flagged `settleBeforeSwap`. */
+/**
+ * The lowercased ZLCA hooks on `chainId` flagged `settleBeforeSwap`: the
+ * static registry's, plus factory-discovered hooks not listed statically.
+ */
 export function getSettleBeforeSwapHooks(chainId: number): string[] {
-  return Object.entries(ZLCA_HOOKS_PER_CHAIN[chainId] ?? {})
+  const staticConfigs = ZLCA_HOOKS_PER_CHAIN[chainId] ?? {};
+  const hooks = Object.entries(staticConfigs)
     .filter(([, config]) => config.settleBeforeSwap === true)
     .map(([hook]) => hook);
+  for (const hook of getDynamicSettleBeforeSwapHooks(chainId)) {
+    if (!(hook in staticConfigs)) hooks.push(hook);
+  }
+  return hooks;
 }
 
 /**
  * The `balanceOf` mapping slots, keyed by lowercased currency, that quotes
- * through the ZLCA hook `hooks` on `chainId` fund for the PoolManager.
+ * through the ZLCA hook `hooks` on `chainId` fund for the PoolManager. The
+ * static registry wins; a factory-discovered hook falls back to the slots it
+ * inherited from its admitted vault (so a wrap-direction quote through it can
+ * fund the PoolManager rather than reverting).
  */
 export function getZlcaPoolManagerBalanceSlots(
   chainId: number,
   hooks: string
 ): Readonly<Record<string, bigint>> | undefined {
-  return ZLCA_HOOKS_PER_CHAIN[chainId]?.[hooks.toLowerCase()]
-    ?.poolManagerBalanceSlots;
+  const hookLower = hooks.toLowerCase();
+  const staticSlots =
+    ZLCA_HOOKS_PER_CHAIN[chainId]?.[hookLower]?.poolManagerBalanceSlots;
+  if (staticSlots) return staticSlots;
+  return getDynamicZlcaHookFlags(chainId, hookLower)?.poolManagerBalanceSlots;
 }
 
 const MEV_X_HOMELANDER_ADDRESS = '0xdfe0f6d6cdda8f8ea47d6c5bddbdea51425290c0';

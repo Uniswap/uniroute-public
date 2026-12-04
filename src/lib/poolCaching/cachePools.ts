@@ -1021,9 +1021,10 @@ export interface CacheAllPoolsResult {
  * returned counts whether the run as a whole is healthy.
  */
 // Module-level so the enumeration cursor survives across runs in the
-// long-lived cronService process (a run-once ECS task simply does one full
-// read). FACTORY_ZLCA_HOOKS_ENABLED gates the whole feature: this refresh,
-// the filter admission below, and the serve-side refresher.
+// long-lived cronService process (a run-once ECS task reads at most
+// `maxReadsPerRefresh` deployments per run, so a backlog longer than that is
+// read over several runs). FACTORY_ZLCA_HOOKS_ENABLED gates the whole feature:
+// this refresh, the filter admission below, and the serve-side refresher.
 let zlcaHooksRefresher: DynamicZlcaHooksRefresher | undefined;
 const ZLCA_HOOKS_REFRESH_TIMEOUT_MS = 20000;
 

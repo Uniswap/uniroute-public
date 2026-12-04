@@ -1,21 +1,84 @@
-import {describe, it, expect, vi} from 'vitest';
-import {ethers} from 'ethers';
-import type {JsonRpcProvider} from '@ethersproject/providers';
+import {describe, it, expect} from 'vitest';
 
 import {
+  AllowlistedFactoryReader,
   FactoryHookEnumerator,
-  FactoryContractFactory,
+  FactoryReaderFactory,
 } from './factoryHookEnumerator';
 import type {TrustedZlcaHookFactory} from './trustedZlcaHookFactories';
+import {
+  EIP1967_ADMIN_SLOT,
+  EIP1967_IMPLEMENTATION_SLOT,
+  Erc4626VaultFamily,
+  Erc4626VaultInspector,
+} from './erc4626VaultGate';
 import type {Logger} from '../sor-providers/util/log';
+import {IMetric, MetricLoggerUnit} from '../sor-providers/util/metric';
 
-const mockLogger: Logger = {
-  info: vi.fn(),
-  warn: vi.fn(),
-  error: vi.fn(),
-  debug: vi.fn(),
-  fatal: vi.fn(),
-};
+class CollectingMetric implements IMetric {
+  readonly points: Array<{key: string; tags?: Record<string, string>}> = [];
+  setProperty(_key: string, _value: unknown): void {}
+  putDimensions(_dimensions: Record<string, string>): void {}
+  putGauge(
+    _key: string,
+    _value: number,
+    _tags?: Record<string, string>
+  ): void {}
+  putMetric(
+    key: string,
+    _value: number,
+    _unit?: MetricLoggerUnit,
+    tags?: Record<string, string>
+  ): void {
+    this.points.push({key, tags});
+  }
+}
+
+class CollectingLogger implements Logger {
+  readonly lines: Array<{level: string; message: string}> = [];
+  info = (message: string) => {
+    this.lines.push({level: 'info', message});
+  };
+  warn = (message: string) => {
+    this.lines.push({level: 'warn', message});
+  };
+  error = (message: string) => {
+    this.lines.push({level: 'error', message});
+  };
+  debug = (message: string) => {
+    this.lines.push({level: 'debug', message});
+  };
+  fatal = (message: string) => {
+    this.lines.push({level: 'fatal', message});
+  };
+}
+
+// `deployments` is the live backing array: tests push to it to simulate a
+// new on-chain deploy.
+class FakeAllowlistedFactory implements AllowlistedFactoryReader {
+  lengthCalls = 0;
+  readonly indexReads: number[] = [];
+  failLength = false;
+  // Resolved before allDeploymentsLength answers, so a test can hold a read
+  // open.
+  lengthGate: Promise<void> = Promise.resolve();
+
+  constructor(readonly deployments: string[] = []) {}
+
+  async allDeploymentsLength(): Promise<number> {
+    this.lengthCalls += 1;
+    await this.lengthGate;
+    if (this.failLength) throw new Error('rpc failure');
+    return this.deployments.length;
+  }
+
+  async allDeployments(index: number): Promise<string> {
+    this.indexReads.push(index);
+    const deployed = this.deployments[index];
+    if (deployed === undefined) throw new Error(`no deployment ${index}`);
+    return deployed;
+  }
+}
 
 const FACTORY_A = '0x00000000000000000000000000000000000000f1';
 const FACTORY_B = '0x00000000000000000000000000000000000000f2';
@@ -29,60 +92,34 @@ const factoryEntry = (
   gasOverheadPerHop,
 });
 
-// Closure-based fake for the AllowlistedFactory contract: deployments is the
-// live backing array so tests can append to simulate new on-chain deploys.
-function fakeFactoryContracts(
-  deploymentsByFactory: Record<string, string[]>,
-  options: {failLength?: Set<string>} = {}
-): {
-  contractFactory: FactoryContractFactory;
-  lengthCalls: string[];
-  indexCalls: Array<{factory: string; index: number}>;
-} {
-  const lengthCalls: string[] = [];
-  const indexCalls: Array<{factory: string; index: number}> = [];
-  const contractFactory: FactoryContractFactory = (
-    factoryAddress,
-    _provider
-  ) => {
-    const deployments = deploymentsByFactory[factoryAddress] ?? [];
-    return {
-      callStatic: {
-        allDeploymentsLength: async () => {
-          lengthCalls.push(factoryAddress);
-          if (options.failLength?.has(factoryAddress)) {
-            throw new Error('rpc failure');
-          }
-          return ethers.BigNumber.from(deployments.length);
-        },
-        allDeployments: async (index: number) => {
-          indexCalls.push({factory: factoryAddress, index});
-          return deployments[index]!;
-        },
-      },
-    } as unknown as ethers.Contract;
+function readersFor(
+  fakes: Record<string, FakeAllowlistedFactory>
+): FactoryReaderFactory {
+  return factoryAddress => {
+    const fake = fakes[factoryAddress];
+    if (fake === undefined) throw new Error(`no fake for ${factoryAddress}`);
+    return fake;
   };
-  return {contractFactory, lengthCalls, indexCalls};
 }
 
-const provider = {} as JsonRpcProvider;
+const hookAddress = (n: number) =>
+  `0x${n.toString(16).padStart(40, '0')}`.toLowerCase();
 
 describe('FactoryHookEnumerator', () => {
   it('reads all deployments on first call and inherits per-factory overhead', async () => {
-    const {contractFactory} = fakeFactoryContracts({
-      [FACTORY_A]: [
-        '0x00000000000000000000000000000000000000A1',
-        '0x00000000000000000000000000000000000000a2',
-      ],
-      [FACTORY_B]: ['0x00000000000000000000000000000000000000b1'],
-    });
     const enumerator = new FactoryHookEnumerator(
       1,
-      provider,
       [factoryEntry(FACTORY_A, 500_000n), factoryEntry(FACTORY_B, 3_000_000n)],
-      mockLogger,
-      undefined,
-      contractFactory
+      readersFor({
+        [FACTORY_A]: new FakeAllowlistedFactory([
+          '0x00000000000000000000000000000000000000A1',
+          '0x00000000000000000000000000000000000000a2',
+        ]),
+        [FACTORY_B]: new FakeAllowlistedFactory([
+          '0x00000000000000000000000000000000000000b1',
+        ]),
+      }),
+      new CollectingLogger()
     );
 
     const hooks = await enumerator.enumerate();
@@ -100,50 +137,46 @@ describe('FactoryHookEnumerator', () => {
   });
 
   it('pages only new indices on subsequent calls (in-memory cursor)', async () => {
-    const deployments = ['0x00000000000000000000000000000000000000a1'];
-    const {contractFactory, indexCalls} = fakeFactoryContracts({
-      [FACTORY_A]: deployments,
-    });
+    const factory = new FakeAllowlistedFactory([
+      '0x00000000000000000000000000000000000000a1',
+    ]);
     const enumerator = new FactoryHookEnumerator(
       1,
-      provider,
       [factoryEntry(FACTORY_A, 500_000n)],
-      mockLogger,
-      undefined,
-      contractFactory
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger()
     );
 
     await enumerator.enumerate();
-    expect(indexCalls.map(c => c.index)).toEqual([0]);
+    expect(factory.indexReads).toEqual([0]);
 
     // No new deployments: no index reads at all.
     const second = await enumerator.enumerate();
-    expect(indexCalls.length).toBe(1);
+    expect(factory.indexReads).toEqual([0]);
     expect(second.size).toBe(1);
 
     // A new on-chain deployment: only the new index is read.
-    deployments.push('0x00000000000000000000000000000000000000a2');
+    factory.deployments.push('0x00000000000000000000000000000000000000a2');
     const third = await enumerator.enumerate();
-    expect(indexCalls.map(c => c.index)).toEqual([0, 1]);
+    expect(factory.indexReads).toEqual([0, 1]);
     expect(third.size).toBe(2);
   });
 
   it('keeps prior state and retries when a factory read fails', async () => {
-    const failLength = new Set([FACTORY_A]);
-    const {contractFactory} = fakeFactoryContracts(
-      {
-        [FACTORY_A]: ['0x00000000000000000000000000000000000000a1'],
-        [FACTORY_B]: ['0x00000000000000000000000000000000000000b1'],
-      },
-      {failLength}
-    );
+    const factoryA = new FakeAllowlistedFactory([
+      '0x00000000000000000000000000000000000000a1',
+    ]);
+    factoryA.failLength = true;
     const enumerator = new FactoryHookEnumerator(
       1,
-      provider,
       [factoryEntry(FACTORY_A, 500_000n), factoryEntry(FACTORY_B, 3_000_000n)],
-      mockLogger,
-      undefined,
-      contractFactory
+      readersFor({
+        [FACTORY_A]: factoryA,
+        [FACTORY_B]: new FakeAllowlistedFactory([
+          '0x00000000000000000000000000000000000000b1',
+        ]),
+      }),
+      new CollectingLogger()
     );
 
     // Factory A fails; factory B still enumerates.
@@ -152,98 +185,645 @@ describe('FactoryHookEnumerator', () => {
     expect(first.has('0x00000000000000000000000000000000000000b1')).toBe(true);
 
     // Error was not cached: factory A recovers on the next call.
-    failLength.clear();
+    factoryA.failLength = false;
     const second = await enumerator.enumerate();
     expect(second.has('0x00000000000000000000000000000000000000a1')).toBe(true);
     expect(second.size).toBe(2);
   });
 
-  it('caps deployments per factory', async () => {
-    const deployments = Array.from(
-      {length: 5},
-      (_, i) =>
-        `0x000000000000000000000000000000000000${(1000 + i).toString(16)}`
+  it('pages a long backlog across calls instead of capping it', async () => {
+    const factory = new FakeAllowlistedFactory(
+      Array.from({length: 7}, (_, i) => hookAddress(0x1000 + i))
     );
-    const {contractFactory, indexCalls} = fakeFactoryContracts({
-      [FACTORY_A]: deployments,
-    });
+    const logger = new CollectingLogger();
     const enumerator = new FactoryHookEnumerator(
       1,
-      provider,
       [factoryEntry(FACTORY_A, 500_000n)],
-      mockLogger,
-      undefined,
-      contractFactory,
-      3 // maxDeploymentsPerFactory
+      readersFor({[FACTORY_A]: factory}),
+      logger,
+      {maxReadsPerRefresh: 3}
     );
 
+    expect((await enumerator.enumerate()).size).toBe(3);
+    expect((await enumerator.enumerate()).size).toBe(6);
     const hooks = await enumerator.enumerate();
-    expect(hooks.size).toBe(3);
-    expect(indexCalls.map(c => c.index)).toEqual([0, 1, 2]);
-    expect(mockLogger.error).toHaveBeenCalled();
+    expect(hooks.size).toBe(7);
+    expect(hooks.has(hookAddress(0x1006))).toBe(true);
+    expect(factory.indexReads).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // The backlog is reported while it lasts and never as an error.
+    expect(
+      logger.lines.filter(line => line.message.includes('left to read'))
+    ).toHaveLength(2);
+    expect(logger.lines.some(line => line.level === 'error')).toBe(false);
+
+    // Deployments after the backlog is cleared are still picked up.
+    factory.deployments.push(hookAddress(0x2000));
+    expect((await enumerator.enumerate()).has(hookAddress(0x2000))).toBe(true);
   });
 });
 
 describe('FactoryHookEnumerator guards', () => {
-  it('warns about the cap only once per observed length', async () => {
-    const deployments = Array.from(
-      {length: 5},
-      (_, i) =>
-        `0x000000000000000000000000000000000000${(2000 + i).toString(16)}`
-    );
-    const {contractFactory} = fakeFactoryContracts({[FACTORY_A]: deployments});
-    const errorLogger = {...mockLogger, error: vi.fn()};
-    const enumerator = new FactoryHookEnumerator(
-      1,
-      provider,
-      [factoryEntry(FACTORY_A, 500_000n)],
-      errorLogger,
-      undefined,
-      contractFactory,
-      3
-    );
-
-    await enumerator.enumerate();
-    await enumerator.enumerate();
-    await enumerator.enumerate();
-    expect(errorLogger.error).toHaveBeenCalledTimes(1);
-
-    // Length grows past the cap again → one more warning.
-    deployments.push('0x0000000000000000000000000000000000002fff');
-    await enumerator.enumerate();
-    expect(errorLogger.error).toHaveBeenCalledTimes(2);
-  });
-
   it('overlapping enumerate calls return a snapshot instead of interleaving', async () => {
-    let release: (value: unknown) => void = () => {};
-    const gate = new Promise(resolve => (release = resolve));
-    let lengthCallCount = 0;
-    const contractFactory: FactoryContractFactory = () =>
-      ({
-        callStatic: {
-          allDeploymentsLength: async () => {
-            lengthCallCount += 1;
-            await gate;
-            return ethers.BigNumber.from(0);
-          },
-          allDeployments: async () => {
-            throw new Error('unreachable');
-          },
-        },
-      }) as unknown as ethers.Contract;
+    const factory = new FakeAllowlistedFactory();
+    let release: () => void = () => {};
+    factory.lengthGate = new Promise(resolve => {
+      release = resolve;
+    });
     const enumerator = new FactoryHookEnumerator(
       1,
-      provider,
       [factoryEntry(FACTORY_A, 500_000n)],
-      mockLogger,
-      undefined,
-      contractFactory
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger()
     );
 
     const first = enumerator.enumerate();
     const second = enumerator.enumerate(); // guarded — returns snapshot
-    release(undefined);
+    release();
     await Promise.all([first, second]);
-    expect(lengthCallCount).toBe(1);
+    expect(factory.lengthCalls).toBe(1);
+  });
+});
+
+const FAMILY_OWNER = '0x259914741A047d5272089b62E80Def02deA9E27B';
+const FAMILY_PAUSER = '0x2288195350F428B51e2F5200934c1aeBEe76DaA0';
+const KNOWN_ASSET = hookAddress(0xa5);
+
+const FAMILY: Erc4626VaultFamily = {
+  name: 'family',
+  proxyRuntimeCodehash: `0x${'11'.repeat(32)}`,
+  implementations: ['0x00000000000000000000000000000000000000d1'],
+  proxyAdmin: '0x00000000000000000000000000000000000000d2',
+  referenceVault: '0x021b40617982074748c81a19d22046cc2548c3be',
+  assetSlot: 263n,
+  shareSlot: 101n,
+};
+
+const slotWord = (address: string) => `0x${'0'.repeat(24)}${address.slice(2)}`;
+
+const PINNED_BLOCK = 999;
+
+// Hooks map to vaults; a vault listed in `familyVaults` matches FAMILY on
+// code/impl/admin/owner/pauser, any other vault has foreign code. A family
+// vault's asset() is `assetByVault[vault]` (KNOWN_ASSET by default).
+class FakeVaultInspector implements Erc4626VaultInspector {
+  failTransport = false;
+  referenceCodehashValid = true;
+  owner = FAMILY_OWNER;
+  pauser = FAMILY_PAUSER;
+  readonly ownerByVault: Record<string, string> = {};
+  readonly pauserByVault: Record<string, string> = {};
+  vaultReads = 0;
+  readonly blockTags: number[] = [];
+
+  constructor(
+    private readonly vaultByHook: Record<string, string>,
+    readonly familyVaults: Set<string>,
+    readonly assetByVault: Record<string, string> = {}
+  ) {}
+
+  async blockNumber(): Promise<number> {
+    return PINNED_BLOCK;
+  }
+
+  async vaultOf(hook: string, blockTag: number): Promise<string | undefined> {
+    this.vaultReads += 1;
+    this.blockTags.push(blockTag);
+    if (this.failTransport) throw new Error('rpc down');
+    return this.vaultByHook[hook];
+  }
+
+  async ownerOf(vault: string, blockTag: number): Promise<string | undefined> {
+    this.blockTags.push(blockTag);
+    return this.familyVaults.has(vault) || vault === FAMILY.referenceVault
+      ? (this.ownerByVault[vault] ?? this.owner)
+      : hookAddress(0xdead);
+  }
+
+  async pauserOf(vault: string, blockTag: number): Promise<string | undefined> {
+    this.blockTags.push(blockTag);
+    return this.familyVaults.has(vault) || vault === FAMILY.referenceVault
+      ? (this.pauserByVault[vault] ?? this.pauser)
+      : hookAddress(0xbeef);
+  }
+
+  async assetOf(vault: string, blockTag: number): Promise<string | undefined> {
+    this.blockTags.push(blockTag);
+    return this.assetByVault[vault] ?? KNOWN_ASSET;
+  }
+
+  async runtimeCodehash(address: string, blockTag: number): Promise<string> {
+    this.blockTags.push(blockTag);
+    return this.familyVaults.has(address) ||
+      (address === FAMILY.referenceVault && this.referenceCodehashValid)
+      ? FAMILY.proxyRuntimeCodehash
+      : `0x${'22'.repeat(32)}`;
+  }
+
+  async storageAt(
+    _address: string,
+    slot: string,
+    blockTag: number
+  ): Promise<string> {
+    this.blockTags.push(blockTag);
+    if (slot === EIP1967_IMPLEMENTATION_SLOT) {
+      return slotWord(FAMILY.implementations[0] ?? '');
+    }
+    if (slot === EIP1967_ADMIN_SLOT) return slotWord(FAMILY.proxyAdmin);
+    return slotWord('0x0000000000000000000000000000000000000000');
+  }
+}
+
+describe('FactoryHookEnumerator vault gate', () => {
+  const gatedFactory: TrustedZlcaHookFactory = {
+    ...factoryEntry(FACTORY_A, 250_000n),
+    settleBeforeSwap: true,
+    sqrtPriceFromQuoter: true,
+    vaultFamilies: [FAMILY],
+  };
+  const GOOD_HOOK = hookAddress(0xa1);
+  const BAD_HOOK = hookAddress(0xa2);
+  const GOOD_VAULT = hookAddress(0xb1);
+  const BAD_VAULT = hookAddress(0xb2);
+  const knownAssets = async () => new Set([KNOWN_ASSET]);
+
+  it('admits a vault whose roles match the reference after rotation', async () => {
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    inspector.owner = '0x00000000000000000000000000000000000000c1';
+    inspector.pauser = '0x00000000000000000000000000000000000000c2';
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: new FakeAllowlistedFactory([GOOD_HOOK])}),
+      new CollectingLogger(),
+      {vaultInspector: inspector, knownAssets}
+    );
+    expect((await enumerator.enumerate()).has(GOOD_HOOK)).toBe(true);
+  });
+
+  it('defers a staggered owner rotation and admits it when roles match', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK]);
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    inspector.ownerByVault[GOOD_VAULT] = hookAddress(0xdead);
+    const metric = new CollectingMetric();
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {vaultInspector: inspector, knownAssets, metric}
+    );
+    expect((await enumerator.enumerate()).has(GOOD_HOOK)).toBe(false);
+    expect(metric.points).toContainEqual({
+      key: 'FactoryZlcaHooks.enumerate.deferred',
+      tags: {chainId: '1', status: 'failure', reason: 'vault_owner'},
+    });
+    inspector.ownerByVault[GOOD_VAULT] = FAMILY_OWNER;
+    expect((await enumerator.enumerate()).has(GOOD_HOOK)).toBe(true);
+    expect(factory.indexReads).toEqual([0]);
+  });
+
+  it('rejects a persistent role mismatch after the deferred budget', async () => {
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    inspector.pauserByVault[GOOD_VAULT] = hookAddress(0xbeef);
+    const logger = new CollectingLogger();
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: new FakeAllowlistedFactory([GOOD_HOOK])}),
+      logger,
+      {vaultInspector: inspector, knownAssets, maxDeferredRechecks: 2}
+    );
+    await enumerator.enumerate();
+    await enumerator.enumerate();
+    expect(
+      logger.lines.some(line => line.message.includes('not admitting'))
+    ).toBe(false);
+    await enumerator.enumerate();
+    expect(
+      logger.lines.some(
+        line =>
+          line.message.includes('not admitting') &&
+          line.message.includes('vault_pauser')
+      )
+    ).toBe(true);
+  });
+
+  it('skips an invalid reference without advancing the cursor, then retries', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK]);
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    inspector.referenceCodehashValid = false;
+    const metric = new CollectingMetric();
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {vaultInspector: inspector, knownAssets, metric}
+    );
+    expect((await enumerator.enumerate()).size).toBe(0);
+    expect(factory.indexReads).toEqual([]);
+    expect(metric.points).toContainEqual({
+      key: 'FactoryZlcaHooks.enumerate.skipped',
+      tags: {
+        chainId: '1',
+        status: 'failure',
+        reason: 'reference_vault_invalid',
+      },
+    });
+    inspector.referenceCodehashValid = true;
+    expect((await enumerator.enumerate()).has(GOOD_HOOK)).toBe(true);
+    expect(factory.indexReads).toEqual([0]);
+  });
+
+  it('keeps a pending re-check and its budget while the reference is invalid', async () => {
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    inspector.ownerByVault[GOOD_VAULT] = hookAddress(0xdead);
+    const logger = new CollectingLogger();
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: new FakeAllowlistedFactory([GOOD_HOOK])}),
+      logger,
+      {vaultInspector: inspector, knownAssets, maxDeferredRechecks: 2}
+    );
+    const finallyRejected = () =>
+      logger.lines.some(
+        line =>
+          line.message.includes('not admitting') &&
+          line.message.includes('vault_owner')
+      );
+
+    await enumerator.enumerate();
+    inspector.referenceCodehashValid = false;
+    await enumerator.enumerate();
+    await enumerator.enumerate();
+    inspector.referenceCodehashValid = true;
+
+    // Both skipped refreshes left the budget of 2 untouched: one re-check
+    // keeps the hook pending, the second spends the budget.
+    await enumerator.enumerate();
+    expect(finallyRejected()).toBe(false);
+    await enumerator.enumerate();
+    expect(finallyRejected()).toBe(true);
+  });
+
+  it('admits only hooks whose vault matches a family and moves past the rest', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK, BAD_HOOK]);
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT, [BAD_HOOK]: BAD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    const logger = new CollectingLogger();
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      logger,
+      {vaultInspector: inspector, knownAssets}
+    );
+
+    const hooks = await enumerator.enumerate();
+    expect([...hooks.keys()]).toEqual([GOOD_HOOK]);
+    expect(
+      logger.lines.some(
+        line => line.level === 'warn' && line.message.includes(BAD_HOOK)
+      )
+    ).toBe(true);
+
+    // The rejected hook is not re-checked on the next refresh.
+    await enumerator.enumerate();
+    expect(inspector.vaultReads).toBe(2);
+    expect(factory.indexReads).toEqual([0, 1]);
+  });
+
+  it('pins every gate read to one block', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK]);
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {vaultInspector: inspector, knownAssets}
+    );
+
+    await enumerator.enumerate();
+    expect(inspector.blockTags.length).toBeGreaterThan(0);
+    expect(inspector.blockTags.every(tag => tag === PINNED_BLOCK)).toBe(true);
+  });
+
+  describe('a family vault wrapping an unknown asset', () => {
+    const OTHER_HOOK = hookAddress(0xa3);
+    const OTHER_VAULT = hookAddress(0xb3);
+    const LATER_ASSET = hookAddress(0xffff);
+
+    function setup(options: {maxDeferredRechecks?: number} = {}) {
+      const factory = new FakeAllowlistedFactory([GOOD_HOOK, OTHER_HOOK]);
+      const inspector = new FakeVaultInspector(
+        {[GOOD_HOOK]: GOOD_VAULT, [OTHER_HOOK]: OTHER_VAULT},
+        new Set([GOOD_VAULT, OTHER_VAULT]),
+        {[OTHER_VAULT]: LATER_ASSET}
+      );
+      const logger = new CollectingLogger();
+      const assets = new Set([KNOWN_ASSET]);
+      const enumerator = new FactoryHookEnumerator(
+        1,
+        [gatedFactory],
+        readersFor({[FACTORY_A]: factory}),
+        logger,
+        {
+          vaultInspector: inspector,
+          knownAssets: async () => assets,
+          ...options,
+        }
+      );
+      return {factory, inspector, logger, assets, enumerator};
+    }
+    const deferrals = (logger: CollectingLogger) =>
+      logger.lines.filter(
+        line => line.level === 'warn' && line.message.includes('deferring')
+      );
+    const finalRejects = (logger: CollectingLogger) =>
+      logger.lines.filter(
+        line => line.level === 'warn' && line.message.includes('not admitting')
+      );
+
+    it('is deferred, not rejected, and the cursor moves past it', async () => {
+      const {factory, inspector, logger, enumerator} = setup();
+
+      const hooks = await enumerator.enumerate();
+      expect([...hooks.keys()]).toEqual([GOOD_HOOK]);
+      expect(deferrals(logger)).toHaveLength(1);
+      expect(deferrals(logger)[0]?.message).toContain(OTHER_HOOK);
+      expect(finalRejects(logger)).toHaveLength(0);
+      expect(factory.indexReads).toEqual([0, 1]);
+
+      // The next refresh re-checks the deferred hook only: no index read,
+      // one more vault read.
+      await enumerator.enumerate();
+      expect(factory.indexReads).toEqual([0, 1]);
+      expect(inspector.vaultReads).toBe(3);
+    });
+
+    it('is admitted once its asset is known, with the vault slots', async () => {
+      const {assets, enumerator} = setup();
+      await enumerator.enumerate();
+
+      assets.add(LATER_ASSET);
+      const hooks = await enumerator.enumerate();
+      expect([...hooks.keys()].sort()).toEqual([GOOD_HOOK, OTHER_HOOK].sort());
+      expect(
+        enumerator.flagsByHook().get(OTHER_HOOK)?.poolManagerBalanceSlots
+      ).toEqual({[OTHER_VAULT]: 101n, [LATER_ASSET]: 263n});
+    });
+
+    it('does not hold up deployments behind it', async () => {
+      const {factory, inspector, enumerator} = setup();
+      await enumerator.enumerate();
+
+      const LATER_HOOK = hookAddress(0xa4);
+      const LATER_VAULT = hookAddress(0xb4);
+      factory.deployments.push(LATER_HOOK);
+      inspector.familyVaults.add(LATER_VAULT);
+      Object.assign(inspector, {
+        vaultByHook: {
+          [GOOD_HOOK]: GOOD_VAULT,
+          [OTHER_HOOK]: OTHER_VAULT,
+          [LATER_HOOK]: LATER_VAULT,
+        },
+      });
+
+      const hooks = await enumerator.enumerate();
+      expect(hooks.has(LATER_HOOK)).toBe(true);
+      expect(hooks.has(OTHER_HOOK)).toBe(false);
+      expect(factory.indexReads).toEqual([0, 1, 2]);
+    });
+
+    it('is rejected for good after the re-check budget', async () => {
+      const {inspector, logger, enumerator} = setup({
+        maxDeferredRechecks: 2,
+      });
+      await enumerator.enumerate(); // deferred
+      await enumerator.enumerate(); // re-check 1
+      expect(finalRejects(logger)).toHaveLength(0);
+      await enumerator.enumerate(); // re-check 2: final
+      expect(finalRejects(logger)).toHaveLength(1);
+      expect(finalRejects(logger)[0]?.message).toContain('vault_asset');
+
+      const vaultReads = inspector.vaultReads;
+      await enumerator.enumerate();
+      expect(inspector.vaultReads).toBe(vaultReads);
+    });
+
+    it('is rejected for good when a re-check fails for another reason', async () => {
+      const {inspector, logger, enumerator} = setup();
+      await enumerator.enumerate();
+
+      inspector.familyVaults.delete(OTHER_VAULT);
+      await enumerator.enumerate();
+      expect(finalRejects(logger)).toHaveLength(1);
+      expect(finalRejects(logger)[0]?.message).toContain('vault_codehash');
+
+      const vaultReads = inspector.vaultReads;
+      await enumerator.enumerate();
+      expect(inspector.vaultReads).toBe(vaultReads);
+    });
+
+    it('keeps its re-check budget through a transport error', async () => {
+      const {inspector, assets, enumerator} = setup({maxDeferredRechecks: 1});
+      await enumerator.enumerate();
+
+      inspector.failTransport = true;
+      await enumerator.enumerate();
+      inspector.failTransport = false;
+
+      assets.add(LATER_ASSET);
+      expect((await enumerator.enumerate()).has(OTHER_HOOK)).toBe(true);
+    });
+
+    it('is rejected at once when the re-check queue is full', async () => {
+      const {logger, enumerator} = setup({maxDeferredRechecks: 0});
+      await enumerator.enumerate();
+      expect(deferrals(logger)).toHaveLength(0);
+      expect(finalRejects(logger)).toHaveLength(1);
+    });
+
+    it('is rejected with recheck_queue_full past maxReadsPerRefresh pending', async () => {
+      const THIRD_HOOK = hookAddress(0xa5);
+      const THIRD_VAULT = hookAddress(0xb5);
+      const factory = new FakeAllowlistedFactory([OTHER_HOOK, THIRD_HOOK]);
+      const inspector = new FakeVaultInspector(
+        {[OTHER_HOOK]: OTHER_VAULT, [THIRD_HOOK]: THIRD_VAULT},
+        new Set([OTHER_VAULT, THIRD_VAULT]),
+        {[OTHER_VAULT]: LATER_ASSET, [THIRD_VAULT]: LATER_ASSET}
+      );
+      const logger = new CollectingLogger();
+      const enumerator = new FactoryHookEnumerator(
+        1,
+        [gatedFactory],
+        readersFor({[FACTORY_A]: factory}),
+        logger,
+        {vaultInspector: inspector, knownAssets, maxReadsPerRefresh: 1}
+      );
+
+      await enumerator.enumerate(); // page 1: deferred
+      await enumerator.enumerate(); // page 2: queue full
+      expect(deferrals(logger)).toHaveLength(1);
+      expect(finalRejects(logger)).toHaveLength(1);
+      expect(finalRejects(logger)[0]?.message).toContain('recheck_queue_full');
+    });
+
+    it('frees an admitted re-check slot before deferring a new deployment', async () => {
+      const factory = new FakeAllowlistedFactory([OTHER_HOOK]);
+      const inspector = new FakeVaultInspector(
+        {[OTHER_HOOK]: OTHER_VAULT, [GOOD_HOOK]: GOOD_VAULT},
+        new Set([OTHER_VAULT, GOOD_VAULT]),
+        {[OTHER_VAULT]: LATER_ASSET, [GOOD_VAULT]: LATER_ASSET}
+      );
+      const assets = new Set([KNOWN_ASSET]);
+      const logger = new CollectingLogger();
+      const enumerator = new FactoryHookEnumerator(
+        1,
+        [gatedFactory],
+        readersFor({[FACTORY_A]: factory}),
+        logger,
+        {
+          vaultInspector: inspector,
+          knownAssets: async () => assets,
+          maxReadsPerRefresh: 1,
+        }
+      );
+      await enumerator.enumerate();
+      inspector.assetByVault[OTHER_VAULT] = KNOWN_ASSET;
+      factory.deployments.push(GOOD_HOOK);
+      const hooks = await enumerator.enumerate();
+      expect(hooks.has(OTHER_HOOK)).toBe(true);
+      expect(hooks.has(GOOD_HOOK)).toBe(false);
+      expect(deferrals(logger)).toHaveLength(2);
+      expect(finalRejects(logger)).toHaveLength(0);
+      assets.add(LATER_ASSET);
+      expect((await enumerator.enumerate()).has(GOOD_HOOK)).toBe(true);
+    });
+  });
+
+  it('an admitted hook inherits the vault balance slots', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK]);
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {vaultInspector: inspector, knownAssets}
+    );
+
+    await enumerator.enumerate();
+    const flags = enumerator.flagsByHook().get(GOOD_HOOK);
+    expect(flags).toEqual({
+      settleBeforeSwap: true,
+      sqrtPriceFromQuoter: true,
+      // asset() → assetSlot (263), vault() share token → shareSlot (101).
+      poolManagerBalanceSlots: {
+        [GOOD_VAULT]: 101n,
+        [KNOWN_ASSET]: 263n,
+      },
+    });
+  });
+
+  it('retries the whole range when a gate read fails', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK]);
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    inspector.failTransport = true;
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {vaultInspector: inspector, knownAssets}
+    );
+
+    expect((await enumerator.enumerate()).size).toBe(0);
+    inspector.failTransport = false;
+    expect([...(await enumerator.enumerate()).keys()]).toEqual([GOOD_HOOK]);
+  });
+
+  it('admits nothing from a gated factory without an inspector', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK]);
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {knownAssets}
+    );
+
+    expect((await enumerator.enumerate()).size).toBe(0);
+    expect(factory.lengthCalls).toBe(0);
+  });
+
+  it('admits nothing from a gated factory without a known-asset resolver', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK]);
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {vaultInspector: inspector}
+    );
+
+    expect((await enumerator.enumerate()).size).toBe(0);
+    expect(factory.lengthCalls).toBe(0);
+  });
+
+  it('skips without moving the cursor while the registry is empty, then admits once populated', async () => {
+    const factory = new FakeAllowlistedFactory([GOOD_HOOK]);
+    const inspector = new FakeVaultInspector(
+      {[GOOD_HOOK]: GOOD_VAULT},
+      new Set([GOOD_VAULT])
+    );
+    let assets = new Set<string>();
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [gatedFactory],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {vaultInspector: inspector, knownAssets: async () => assets}
+    );
+
+    // Empty registry: nothing admitted, no gate reads, cursor stays at 0.
+    expect((await enumerator.enumerate()).size).toBe(0);
+    expect(inspector.vaultReads).toBe(0);
+
+    // Once the registry populates, the same deployment is admitted.
+    assets = new Set([KNOWN_ASSET]);
+    expect([...(await enumerator.enumerate()).keys()]).toEqual([GOOD_HOOK]);
   });
 });

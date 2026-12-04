@@ -55,6 +55,19 @@ export class DynamicErc4626WrapperRegistry {
     return entries.filter(entry => entry.status === 'active');
   }
 
+  /**
+   * The lowercased `xStock` of every active entry — never a wxStock share
+   * token, a hook address or a retired asset. Empty without a bucket, and
+   * empty on a cold-start read failure.
+   */
+  async getActiveXStockAssets(
+    chainId: number,
+    ctx?: Context
+  ): Promise<ReadonlySet<string>> {
+    const entries = await this.getActiveAssets(chainId, ctx);
+    return new Set(entries.map(entry => entry.xStock.toLowerCase()));
+  }
+
   async getKnownIdentities(
     chainId: number,
     ctx?: Context

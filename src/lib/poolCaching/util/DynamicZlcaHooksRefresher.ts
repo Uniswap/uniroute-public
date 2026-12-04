@@ -1,11 +1,26 @@
 import {ethers} from 'ethers';
 import type {JsonRpcProvider} from '@ethersproject/providers';
+import {S3Client} from '@aws-sdk/client-s3';
 
 import type {Logger} from '../sor-providers/util/log';
 import {IMetric, MetricLoggerUnit} from '../sor-providers/util/metric';
 import {withTimeout} from './withTimeout';
-import {FactoryHookEnumerator} from './factoryHookEnumerator';
+import {
+  DynamicErc4626WrapperRegistry,
+  dynamicErc4626WrapperRegistryConfigFromEnv,
+} from '../../../core/registry/DynamicErc4626WrapperRegistry';
+import {
+  allowlistedFactoryReaders,
+  erc4626VaultInspector,
+  FactoryHookEnumerator,
+  IFactoryHookEnumerator,
+} from './factoryHookEnumerator';
 import {setDynamicZlcaHooks} from './dynamicZlcaHooks';
+import {
+  KnownAssetsForChain,
+  KnownXStockAssets,
+  STATIC_KNOWN_XSTOCK_ASSETS_PER_CHAIN,
+} from './knownXStockAssets';
 import {
   TRUSTED_ZLCA_HOOK_FACTORIES_PER_CHAIN,
   TrustedZlcaHookFactory,
@@ -18,16 +33,25 @@ export type EnumeratorFactory = (
   provider: JsonRpcProvider,
   factories: TrustedZlcaHookFactory[],
   logger: Logger,
-  metric?: IMetric
-) => FactoryHookEnumerator;
+  metric?: IMetric,
+  knownAssets?: () => Promise<ReadonlySet<string>>
+) => IFactoryHookEnumerator;
 
 const defaultEnumeratorFactory: EnumeratorFactory = (
   chainId,
   provider,
   factories,
   logger,
-  metric
-) => new FactoryHookEnumerator(chainId, provider, factories, logger, metric);
+  metric,
+  knownAssets
+) =>
+  new FactoryHookEnumerator(
+    chainId,
+    factories,
+    allowlistedFactoryReaders(provider),
+    logger,
+    {metric, vaultInspector: erc4626VaultInspector(provider), knownAssets}
+  );
 
 /**
  * Keeps the process-wide dynamic ZLCA hook store (`dynamicZlcaHooks.ts`) in
@@ -40,18 +64,40 @@ const defaultEnumeratorFactory: EnumeratorFactory = (
  * cachePools.ts). Fail-open per chain: a failed refresh keeps that chain's
  * last-known-good set (empty at boot = today's behavior) and never throws.
  */
+export interface DynamicZlcaHooksRefresherOptions {
+  metric?: IMetric;
+  intervalMs?: number;
+  perChainTimeoutMs?: number;
+  enumeratorFactory?: EnumeratorFactory;
+  /**
+   * Resolves the known xStock assets of a vault-gated factory's chain
+   * (`KnownXStockAssets`). Without it a gated factory admits nothing
+   * (fail-closed).
+   */
+  knownAssetsForChain?: KnownAssetsForChain;
+}
+
 export class DynamicZlcaHooksRefresher {
-  private readonly enumerators = new Map<number, FactoryHookEnumerator>();
+  private readonly enumerators = new Map<number, IFactoryHookEnumerator>();
+  private readonly metric: IMetric | undefined;
+  private readonly intervalMs: number;
+  private readonly perChainTimeoutMs: number;
+  private readonly enumeratorFactory: EnumeratorFactory;
+  private readonly knownAssetsForChain: KnownAssetsForChain | undefined;
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly providerFactory: ProviderFactory,
     private readonly logger: Logger,
-    private readonly metric?: IMetric,
-    private readonly intervalMs = 60_000,
-    private readonly perChainTimeoutMs = 15_000,
-    private readonly enumeratorFactory: EnumeratorFactory = defaultEnumeratorFactory
-  ) {}
+    options: DynamicZlcaHooksRefresherOptions = {}
+  ) {
+    this.metric = options.metric;
+    this.intervalMs = options.intervalMs ?? 60_000;
+    this.perChainTimeoutMs = options.perChainTimeoutMs ?? 15_000;
+    this.enumeratorFactory =
+      options.enumeratorFactory ?? defaultEnumeratorFactory;
+    this.knownAssetsForChain = options.knownAssetsForChain;
+  }
 
   private inFlight = false;
 
@@ -75,7 +121,7 @@ export class DynamicZlcaHooksRefresher {
             this.perChainTimeoutMs,
             `zlcaFactoryHooks-${chainId}`
           );
-          setDynamicZlcaHooks(chainId, hooks);
+          setDynamicZlcaHooks(chainId, hooks, enumerator.flagsByHook());
           this.metric?.putMetric(
             'zlcaDynamicHooks.refresh',
             1,
@@ -140,7 +186,7 @@ export class DynamicZlcaHooksRefresher {
   private getEnumerator(
     chainId: number,
     factories: TrustedZlcaHookFactory[]
-  ): FactoryHookEnumerator | undefined {
+  ): IFactoryHookEnumerator | undefined {
     let enumerator = this.enumerators.get(chainId);
     if (!enumerator) {
       const provider = this.providerFactory(chainId);
@@ -150,12 +196,14 @@ export class DynamicZlcaHooksRefresher {
         );
         return undefined;
       }
+      const resolve = this.knownAssetsForChain;
       enumerator = this.enumeratorFactory(
         chainId,
         provider,
         factories,
         this.logger,
-        this.metric
+        this.metric,
+        resolve ? () => resolve(chainId) : undefined
       );
       this.enumerators.set(chainId, enumerator);
     }
@@ -213,10 +261,21 @@ export function createDynamicZlcaHooksRefresherFromEnv(
     return provider;
   };
 
-  return new DynamicZlcaHooksRefresher(
-    providerFactory,
-    logger,
-    metric,
-    intervalMs
+  // The cron's known-asset set: the static list plus its own S3-backed
+  // xStocks registry (the serving path injects the shared registry from
+  // dependencies.ts). Without a bucket the registry contributes nothing and
+  // the static list alone decides, the same as the serving path.
+  const knownAssets = new KnownXStockAssets(
+    STATIC_KNOWN_XSTOCK_ASSETS_PER_CHAIN,
+    new DynamicErc4626WrapperRegistry(
+      new S3Client({}),
+      dynamicErc4626WrapperRegistryConfigFromEnv()
+    )
   );
+
+  return new DynamicZlcaHooksRefresher(providerFactory, logger, {
+    metric,
+    intervalMs,
+    knownAssetsForChain: chainId => knownAssets.forChain(chainId),
+  });
 }

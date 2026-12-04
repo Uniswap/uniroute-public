@@ -56,4 +56,54 @@ describe('DynamicErc4626WrapperRegistry', () => {
 
     expect(await registry.getActiveAssets(1)).toEqual([]);
   });
+  it('getActiveXStockAssets returns only the xStock of active entries, lowercased', async () => {
+    const retired = {
+      ...entry,
+      xStock: '0xAA00000000000000000000000000000000000009',
+      wxStock: '0xbb00000000000000000000000000000000000010',
+      status: 'retired' as const,
+    };
+    const checksummed = {
+      ...entry,
+      xStock: '0xAA00000000000000000000000000000000000005',
+      wxStock: '0xbb00000000000000000000000000000000000006',
+    };
+    const s3 = {
+      send: async () => ({
+        Body: {
+          transformToString: async () =>
+            JSON.stringify([entry, retired, checksummed]),
+        },
+      }),
+    } as unknown as S3Client;
+    const registry = new DynamicErc4626WrapperRegistry(s3, {
+      s3Bucket: 'bucket',
+      s3BaseKey: 'xstocksAssetsRegistry.json',
+      cacheTtlMs: 45_000,
+      coldStartMaxWaitMs: 250,
+    });
+
+    // Never the wxStock share token, the hook or the pool id, never a
+    // retired asset.
+    expect([...(await registry.getActiveXStockAssets(1))].sort()).toEqual([
+      entry.xStock,
+      checksummed.xStock.toLowerCase(),
+    ]);
+  });
+
+  it('getActiveXStockAssets is empty without a bucket', async () => {
+    const s3 = {
+      send: async () => {
+        throw new Error('must not be called');
+      },
+    } as unknown as S3Client;
+    const registry = new DynamicErc4626WrapperRegistry(s3, {
+      s3Bucket: '',
+      s3BaseKey: 'xstocksAssetsRegistry.json',
+      cacheTtlMs: 45_000,
+      coldStartMaxWaitMs: 250,
+    });
+
+    expect((await registry.getActiveXStockAssets(1)).size).toBe(0);
+  });
 });

@@ -32,6 +32,10 @@ import {FeatureGatedTokensRepository} from '../../stores/compliance/FeatureGated
 import {DiscoveryDegradedReason} from './discoveryDegraded';
 import {CanonicalPools} from '../../lib/CanonicalPools';
 import {
+  resetDynamicZlcaHooksForTest,
+  setDynamicZlcaHooks,
+} from '../../lib/poolCaching/util/dynamicZlcaHooks';
+import {
   EMPTY_NAMESPACE_CONTEXT,
   RouteNamespaceContext,
 } from '../../models/hooks/namespaces';
@@ -549,6 +553,98 @@ describe('BaseCachingPoolDiscoverer', () => {
         expect.anything(),
         expect.anything()
       );
+    });
+  });
+
+  describe('hook admission on a cached pools-for-tokens hit', () => {
+    // Low bits 0x2888 (beforeSwap + return delta): only an explicit admission
+    // lets it in. Stands in for a factory-deployed wrap hook another host
+    // discovered and cached.
+    const factoryHook = '0x0000000000000000000000000000000000012888';
+    const tokenA = new Address('0x00000000000000000000000000000000000000a1');
+    const tokenB = new Address('0x00000000000000000000000000000000000000a2');
+    const cachedPool = (id: string, hooks: string) => ({
+      id,
+      feeTier: '3000',
+      tickSpacing: '60',
+      hooks,
+      liquidity: '1000',
+      token0: {id: tokenA.address},
+      token1: {id: tokenB.address},
+      tvlETH: 1000,
+      tvlUSD: 1000,
+    });
+    const hooklessPool = cachedPool(
+      '0x00000000000000000000000000000000000000000000000000000000000000b1',
+      '0x0000000000000000000000000000000000000000'
+    );
+    const factoryHookPool = cachedPool(
+      '0x00000000000000000000000000000000000000000000000000000000000000b2',
+      factoryHook
+    );
+    const unadmittedMetric = buildMetricKey(
+      'PoolDiscoverer.getPoolsForTokens.UnadmittedHookPool'
+    );
+    const readCachedHit = () =>
+      poolDiscoverer
+        .getPoolsForTokens(
+          ChainId.MONAD,
+          Protocol.V4,
+          tokenA,
+          tokenB,
+          topPoolSelector,
+          undefined,
+          false,
+          EMPTY_NAMESPACE_CONTEXT,
+          ctx
+        )
+        .then(result => result.pools);
+
+    beforeEach(() => {
+      getPoolsForTokensCache.get = vi
+        .fn()
+        .mockResolvedValue(JSON.stringify([hooklessPool, factoryHookPool]));
+      vi.mocked(ctx.metrics.count).mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      resetDynamicZlcaHooksForTest();
+    });
+
+    it('drops a hook this host has not admitted and counts it', async () => {
+      const pools = await readCachedHit();
+
+      expect(pools).toEqual([hooklessPool]);
+      expect(ctx.metrics.count).toHaveBeenCalledWith(unadmittedMetric, 1, {
+        tags: ['chain:MONAD', 'status:success'],
+      });
+    });
+
+    it('serves the hook once this host has discovered it', async () => {
+      setDynamicZlcaHooks(ChainId.MONAD, new Map([[factoryHook, 250_000n]]));
+
+      const pools = await readCachedHit();
+
+      expect(pools).toEqual([hooklessPool, factoryHookPool]);
+    });
+
+    it('serves an empty list without overwriting the shared entry when the drop removes every pool', async () => {
+      // Only an unadmitted factory-hook pool is cached, so the host-local
+      // admission drop empties the list. The entry stays usable: the host
+      // serves the (empty) filtered list and must NOT re-derive from its own
+      // snapshot and overwrite the shared key — that would starve hosts that
+      // have already discovered the hook.
+      getPoolsForTokensCache.get = vi
+        .fn()
+        .mockResolvedValue(JSON.stringify([factoryHookPool]));
+
+      const pools = await readCachedHit();
+
+      expect(pools).toEqual([]);
+      expect(getPoolsForTokensCache.set).not.toHaveBeenCalled();
+      expect(ctx.metrics.count).toHaveBeenCalledWith(unadmittedMetric, 1, {
+        tags: ['chain:MONAD', 'status:success'],
+      });
     });
   });
 
