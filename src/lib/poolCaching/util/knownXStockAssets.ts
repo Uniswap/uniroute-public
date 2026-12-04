@@ -13,15 +13,29 @@ export interface ActiveXStockAssetsSource {
 }
 
 /**
- * The xStock assets listed in code, per chain: the `underlying` of every
- * static wrap hook, lowercased. Listing a new ticker is one address here, not
+ * xStock assets on Monad that have no static wrap hook. Unlike an
+ * `XSTOCK_WRAP_HOOKS_ON_MONAD` entry, an address here lists no hook and is
+ * not in the static allowlist or `ZLCA_HOOKS_PER_CHAIN`: its hooks route only
+ * once the vault gate admits them from a trusted factory. Lowercase.
+ */
+export const XSTOCK_ASSETS_WITHOUT_STATIC_HOOK_ON_MONAD: readonly string[] = [
+  '0x909369940f22dc1c143ac78753a33f41597138b1', // ANTx
+];
+
+/**
+ * The xStock assets listed in code, per chain, lowercased: the `underlying`
+ * of every static wrap hook plus the assets listed without one. Listing a new
+ * ticker is one address in `XSTOCK_ASSETS_WITHOUT_STATIC_HOOK_ON_MONAD`, not
  * one hook — the vault gate then admits the factory hook that wraps it.
  */
 export const STATIC_KNOWN_XSTOCK_ASSETS_PER_CHAIN: Partial<
   Record<number, ReadonlySet<string>>
 > = {
   [ChainId.MONAD]: new Set(
-    XSTOCK_WRAP_HOOKS_ON_MONAD.map(hook => hook.underlying.toLowerCase())
+    [
+      ...XSTOCK_WRAP_HOOKS_ON_MONAD.map(hook => hook.underlying),
+      ...XSTOCK_ASSETS_WITHOUT_STATIC_HOOK_ON_MONAD,
+    ].map(asset => asset.toLowerCase())
   ),
 };
 

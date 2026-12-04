@@ -41,6 +41,18 @@ describe('TRUSTED_ZLCA_HOOK_FACTORIES_PER_CHAIN hygiene', () => {
     }
   });
 
+  it('every excluded creation-code hash is a lowercase 32-byte hash', () => {
+    for (const factories of Object.values(
+      TRUSTED_ZLCA_HOOK_FACTORIES_PER_CHAIN
+    )) {
+      for (const factory of factories) {
+        for (const hash of factory.excludedCreationCodeHashes ?? []) {
+          expect(hash, `factory ${factory.name}`).toMatch(/^0x[0-9a-f]{64}$/);
+        }
+      }
+    }
+  });
+
   it('every vault family value is lowercase', () => {
     for (const factories of Object.values(
       TRUSTED_ZLCA_HOOK_FACTORIES_PER_CHAIN
@@ -102,6 +114,9 @@ describe('Monad ERC4626WrapperHook factory', () => {
             assetSlot: 263n,
             shareSlot: 101n,
           },
+        ],
+        excludedCreationCodeHashes: [
+          '0x6d9536034d5af5527f9c82dd2ec3c9b41761c8840f5e2e099722a26ce296c77f',
         ],
       },
     ]);

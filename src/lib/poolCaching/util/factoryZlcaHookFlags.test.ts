@@ -41,6 +41,10 @@ class FakeAllowlistedFactory implements AllowlistedFactoryReader {
     if (deployed === undefined) throw new Error(`no deployment ${index}`);
     return deployed;
   }
+
+  async creationCodeHashOf(): Promise<string | undefined> {
+    return undefined;
+  }
 }
 
 const WRAP_HOOK = '0x00000000000000000000000000000000000000e1';

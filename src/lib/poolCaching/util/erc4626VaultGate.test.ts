@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest';
+import {ChainId} from '@uniswap/sdk-core';
 
 import {
   addressFromStorageWord,
@@ -10,6 +11,7 @@ import {
   ResolvedErc4626VaultFamily,
   resolveVaultFamily,
 } from './erc4626VaultGate';
+import {STATIC_KNOWN_XSTOCK_ASSETS_PER_CHAIN} from './knownXStockAssets';
 
 const PROXY_CODEHASH =
   '0x22c711b98473b782f9d8863b9033148c180d6d4d8e3e3bce129ff566352500e8';
@@ -269,6 +271,37 @@ describe('checkVaultFamily', () => {
       })
     );
     expect(decision).toMatchObject({admitted: false, reason: 'vault_pauser'});
+  });
+
+  it('admits the wANTx vault through the static Monad known-asset list', async () => {
+    // The vault's on-chain values: same family proxy, implementation, admin
+    // and roles as the reference vault, wrapping ANTx (checksummed, as read).
+    const wantx = '0xabec6aeab037b77c09a2a99264f9c81a35b02649';
+    const antx = '0x909369940f22dc1c143ac78753a33f41597138b1';
+    const monadKnownAssets =
+      STATIC_KNOWN_XSTOCK_ASSETS_PER_CHAIN[ChainId.MONAD] ?? new Set<string>();
+    const inspector = new FakeVaultInspector(
+      {[HOOK]: '0xabec6AeAb037b77c09a2a99264F9C81a35B02649'},
+      {
+        [wantx]: {
+          ...xStockVault,
+          asset: '0x909369940f22dC1c143aC78753A33f41597138B1',
+        },
+      }
+    );
+
+    expect(
+      await checkVaultFamily(HOOK, [RESOLVED_FAMILY], inspector, BLOCK, asset =>
+        monadKnownAssets.has(asset.toLowerCase())
+      )
+    ).toEqual({
+      admitted: true,
+      vault: wantx,
+      family: 'xStocks',
+      asset: antx,
+      assetSlot: 263n,
+      shareSlot: 101n,
+    });
   });
 
   it('rejects a vault with the family roles but an unknown asset', async () => {

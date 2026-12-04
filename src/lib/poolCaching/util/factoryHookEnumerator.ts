@@ -19,23 +19,30 @@ import {
 /**
  * Minimal ABI for Uniswap/v4-hooks-public `AllowlistedFactory`. Enumeration
  * (`allDeploymentsLength` / `allDeployments`) is the discovery path;
- * `isFromFactory` is included for a possible future pool-driven
- * verification path but is unused today.
+ * `creationCodeHashOf` identifies a deployment's build for a factory with
+ * `excludedCreationCodeHashes`; `isFromFactory` is included for a possible
+ * future pool-driven verification path but is unused today.
  */
 export const ALLOWLISTED_FACTORY_ABI = [
   'function allDeploymentsLength() view returns (uint256)',
   'function allDeployments(uint256 index) view returns (address deployed)',
+  'function creationCodeHashOf(address deployed) view returns (bytes32)',
   'function isFromFactory(address deployed) view returns (bool)',
 ];
 
 /**
- * The two `AllowlistedFactory` views enumeration reads. `blockTag` pins the
+ * The `AllowlistedFactory` views enumeration reads. `blockTag` pins the
  * read to one block so a gated factory's index reads and its per-deployment
  * gate reads all observe the same chain state (undefined = latest).
  */
 export interface AllowlistedFactoryReader {
   allDeploymentsLength(blockTag?: number): Promise<number>;
   allDeployments(index: number, blockTag?: number): Promise<string>;
+  /** The deployment's creation-code hash; undefined when the call reverts. */
+  creationCodeHashOf(
+    deployed: string,
+    blockTag?: number
+  ): Promise<string | undefined>;
 }
 
 /** Builds the reader for one factory address. Injectable for tests. */
@@ -67,6 +74,13 @@ export const allowlistedFactoryReaders =
         );
         return deployed;
       },
+      creationCodeHashOf: (deployed, blockTag) =>
+        addressViewOrUndefined(() =>
+          contract.callStatic.creationCodeHashOf(
+            deployed,
+            blockTag === undefined ? {} : {blockTag}
+          )
+        ),
     };
   };
 
@@ -177,6 +191,8 @@ const DEFERRABLE_REJECTIONS: ReadonlySet<VaultGateRejection> = new Set([
   'vault_owner',
   'vault_pauser',
 ]);
+
+type BuildRejection = 'excluded_creation_code' | 'creation_code_unreadable';
 
 // A gated factory's reads for one `enumerate()`: the family set, the
 // inspector, the block every read is pinned to and the known-asset test.
@@ -398,11 +414,21 @@ export class FactoryHookEnumerator implements IFactoryHookEnumerator {
       end,
       gateAtBlock?.blockTag
     );
-    // Every gate read — new deployments and pending re-checks — finishes
-    // before anything is committed: a transport error leaves the cursor and
-    // the re-check queue where they were and the range is retried whole.
+    // Every build and gate read — new deployments and pending re-checks —
+    // finishes before anything is committed: a transport error leaves the
+    // cursor and the re-check queue where they were and the range is retried
+    // whole. A re-check passed the build check when it was first read.
+    const buildRejections = await this.checkBuilds(
+      factory,
+      reader,
+      deployed,
+      gateAtBlock?.blockTag
+    );
+    const buildAdmitted = deployed.filter(
+      (_hook, index) => buildRejections[index] === undefined
+    );
     const decisions = await this.gateDeployments(activeGate, [
-      ...deployed,
+      ...buildAdmitted,
       ...recheckEntries.map(entry => entry.hook),
     ]);
 
@@ -427,13 +453,9 @@ export class FactoryHookEnumerator implements IFactoryHookEnumerator {
         }),
       });
     };
-    const reject = (
-      hook: string,
-      decision: VaultGateDecision & {admitted: false},
-      reason: string
-    ) => {
+    const reject = (hook: string, reason: string, vault?: string) => {
       this.logger.warn(
-        `FactoryHookEnumerator: not admitting hook ${hook} from factory ${factory.name} (${factoryLower}) on chain ${this.chainId}: ${reason}${decision.vault ? ` (vault ${decision.vault})` : ''}`
+        `FactoryHookEnumerator: not admitting hook ${hook} from factory ${factory.name} (${factoryLower}) on chain ${this.chainId}: ${reason}${vault ? ` (vault ${vault})` : ''}`
       );
       this.metric?.putMetric(
         'FactoryZlcaHooks.enumerate.rejected',
@@ -444,7 +466,7 @@ export class FactoryHookEnumerator implements IFactoryHookEnumerator {
     };
 
     recheckEntries.forEach((entry, index) => {
-      const decision = decisions[deployed.length + index];
+      const decision = decisions[buildAdmitted.length + index];
       const hookLower = entry.hook.toLowerCase();
       if (decision === undefined || decision.admitted) {
         rechecks?.delete(hookLower);
@@ -465,9 +487,13 @@ export class FactoryHookEnumerator implements IFactoryHookEnumerator {
         if (entry.rechecksLeft > 0) return;
       }
       rechecks?.delete(hookLower);
-      reject(entry.hook, decision, decision.reason);
+      reject(entry.hook, decision.reason, decision.vault);
     });
     deployed.forEach((hook, index) => {
+      const buildRejection = buildRejections[index];
+      if (buildRejection !== undefined) reject(hook, buildRejection);
+    });
+    buildAdmitted.forEach((hook, index) => {
       const decision = decisions[index];
       if (decision === undefined || decision.admitted) {
         admit(hook, decision);
@@ -477,12 +503,12 @@ export class FactoryHookEnumerator implements IFactoryHookEnumerator {
         !DEFERRABLE_REJECTIONS.has(decision.reason) ||
         this.maxDeferredRechecks === 0
       ) {
-        reject(hook, decision, decision.reason);
+        reject(hook, decision.reason, decision.vault);
         return;
       }
       const queue = this.recheckQueue(factoryLower);
       if (queue.size >= this.maxReadsPerRefresh) {
-        reject(hook, decision, 'recheck_queue_full');
+        reject(hook, 'recheck_queue_full', decision.vault);
         return;
       }
       queue.set(hook.toLowerCase(), {
@@ -536,6 +562,41 @@ export class FactoryHookEnumerator implements IFactoryHookEnumerator {
       this.deferredRechecks.set(factoryLower, queue);
     }
     return queue;
+  }
+
+  /**
+   * Per deployment, in order, why its build is not admitted (undefined = it
+   * is). Reads `creationCodeHashOf` only for a factory with
+   * `excludedCreationCodeHashes`; a revert there leaves the build unproven
+   * and the deployment is rejected. A transport error propagates.
+   */
+  private async checkBuilds(
+    factory: TrustedZlcaHookFactory,
+    reader: AllowlistedFactoryReader,
+    hooks: string[],
+    blockTag: number | undefined
+  ): Promise<Array<BuildRejection | undefined>> {
+    const excluded = new Set(
+      (factory.excludedCreationCodeHashes ?? []).map(hash => hash.toLowerCase())
+    );
+    if (excluded.size === 0) return hooks.map(() => undefined);
+    const rejections: Array<BuildRejection | undefined> = [];
+    for (let i = 0; i < hooks.length; i += INDEX_READ_CHUNK_SIZE) {
+      rejections.push(
+        ...(await Promise.all(
+          hooks
+            .slice(i, i + INDEX_READ_CHUNK_SIZE)
+            .map(async (hook): Promise<BuildRejection | undefined> => {
+              const hash = await reader.creationCodeHashOf(hook, blockTag);
+              if (hash === undefined) return 'creation_code_unreadable';
+              return excluded.has(hash.toLowerCase())
+                ? 'excluded_creation_code'
+                : undefined;
+            })
+        ))
+      );
+    }
+    return rejections;
   }
 
   /**

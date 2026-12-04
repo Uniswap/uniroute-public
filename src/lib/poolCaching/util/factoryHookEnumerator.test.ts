@@ -78,6 +78,17 @@ class FakeAllowlistedFactory implements AllowlistedFactoryReader {
     if (deployed === undefined) throw new Error(`no deployment ${index}`);
     return deployed;
   }
+
+  // Keyed by lowercased deployment; a missing entry reverts (undefined).
+  readonly creationCodeHashByHook: Record<string, string> = {};
+  readonly creationCodeHashReads: string[] = [];
+  failCreationCodeHash = false;
+
+  async creationCodeHashOf(deployed: string): Promise<string | undefined> {
+    this.creationCodeHashReads.push(deployed);
+    if (this.failCreationCodeHash) throw new Error('rpc failure');
+    return this.creationCodeHashByHook[deployed.toLowerCase()];
+  }
 }
 
 const FACTORY_A = '0x00000000000000000000000000000000000000f1';
@@ -825,5 +836,160 @@ describe('FactoryHookEnumerator vault gate', () => {
     // Once the registry populates, the same deployment is admitted.
     assets = new Set([KNOWN_ASSET]);
     expect([...(await enumerator.enumerate()).keys()]).toEqual([GOOD_HOOK]);
+  });
+});
+
+describe('FactoryHookEnumerator build exclusion', () => {
+  const ALLOWED_BUILD = `0x${'23'.repeat(32)}`;
+  const EXCLUDED_BUILD = `0x${'6d'.repeat(32)}`;
+  const GOOD_HOOK = hookAddress(0xc1);
+  const EXCLUDED_HOOK = hookAddress(0xc2);
+  const LATER_HOOK = hookAddress(0xc3);
+  const excludingFactory: TrustedZlcaHookFactory = {
+    ...factoryEntry(FACTORY_A, 250_000n),
+    excludedCreationCodeHashes: [EXCLUDED_BUILD],
+  };
+
+  function setup(factoryConfig: TrustedZlcaHookFactory = excludingFactory) {
+    const factory = new FakeAllowlistedFactory([
+      GOOD_HOOK,
+      EXCLUDED_HOOK,
+      LATER_HOOK,
+    ]);
+    factory.creationCodeHashByHook[GOOD_HOOK] = ALLOWED_BUILD;
+    // The chain answers bytes32 in lowercase; casing must not matter.
+    factory.creationCodeHashByHook[EXCLUDED_HOOK] =
+      EXCLUDED_BUILD.toUpperCase().replace('0X', '0x');
+    factory.creationCodeHashByHook[LATER_HOOK] = ALLOWED_BUILD;
+    const logger = new CollectingLogger();
+    const metric = new CollectingMetric();
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [factoryConfig],
+      readersFor({[FACTORY_A]: factory}),
+      logger,
+      {metric}
+    );
+    return {factory, logger, metric, enumerator};
+  }
+  const rejectedReasons = (metric: CollectingMetric) =>
+    metric.points
+      .filter(point => point.key === 'FactoryZlcaHooks.enumerate.rejected')
+      .map(point => point.tags?.reason);
+
+  it('rejects a deployment of an excluded build and admits the rest', async () => {
+    const {factory, logger, metric, enumerator} = setup();
+
+    const hooks = await enumerator.enumerate();
+
+    expect([...hooks.keys()].sort()).toEqual([GOOD_HOOK, LATER_HOOK].sort());
+    expect(enumerator.flagsByHook().has(EXCLUDED_HOOK)).toBe(false);
+    expect(rejectedReasons(metric)).toEqual(['excluded_creation_code']);
+    expect(
+      logger.lines.some(
+        line =>
+          line.level === 'warn' &&
+          line.message.includes(EXCLUDED_HOOK) &&
+          line.message.includes('excluded_creation_code')
+      )
+    ).toBe(true);
+    expect(factory.creationCodeHashReads).toHaveLength(3);
+  });
+
+  it('moves past an excluded deployment for good', async () => {
+    const {factory, metric, enumerator} = setup();
+    await enumerator.enumerate();
+
+    const hooks = await enumerator.enumerate();
+
+    expect(hooks.has(EXCLUDED_HOOK)).toBe(false);
+    expect(factory.indexReads).toEqual([0, 1, 2]);
+    expect(factory.creationCodeHashReads).toHaveLength(3);
+    expect(rejectedReasons(metric)).toEqual(['excluded_creation_code']);
+  });
+
+  it('rejects a deployment whose build the factory does not answer', async () => {
+    const {factory, metric, enumerator} = setup();
+    delete factory.creationCodeHashByHook[LATER_HOOK];
+
+    const hooks = await enumerator.enumerate();
+
+    expect([...hooks.keys()]).toEqual([GOOD_HOOK]);
+    expect(rejectedReasons(metric).sort()).toEqual(
+      ['creation_code_unreadable', 'excluded_creation_code'].sort()
+    );
+  });
+
+  it('admits nothing and retries the range when a build read fails', async () => {
+    const {factory, metric, enumerator} = setup();
+    factory.failCreationCodeHash = true;
+
+    expect((await enumerator.enumerate()).size).toBe(0);
+    expect(
+      metric.points.find(
+        point => point.key === 'FactoryZlcaHooks.enumerate.error'
+      )?.tags
+    ).toMatchObject({status: 'failure', reason: 'rpc_error'});
+    expect(rejectedReasons(metric)).toEqual([]);
+
+    factory.failCreationCodeHash = false;
+    const hooks = await enumerator.enumerate();
+    expect([...hooks.keys()].sort()).toEqual([GOOD_HOOK, LATER_HOOK].sort());
+    expect(factory.indexReads).toEqual([0, 1, 2, 0, 1, 2]);
+  });
+
+  it('reads no build for a factory without exclusions', async () => {
+    const {factory, enumerator} = setup(factoryEntry(FACTORY_A, 250_000n));
+
+    expect((await enumerator.enumerate()).size).toBe(3);
+    expect(factory.creationCodeHashReads).toEqual([]);
+  });
+
+  it('keeps an excluded build out of the vault gate and gates the rest in order', async () => {
+    const GOOD_VAULT = hookAddress(0xd1);
+    const EXCLUDED_VAULT = hookAddress(0xd2);
+    const LATER_VAULT = hookAddress(0xd3);
+    const LATER_ASSET = hookAddress(0xfff1);
+    const inspector = new FakeVaultInspector(
+      {
+        [GOOD_HOOK]: GOOD_VAULT,
+        [EXCLUDED_HOOK]: EXCLUDED_VAULT,
+        [LATER_HOOK]: LATER_VAULT,
+      },
+      new Set([GOOD_VAULT, EXCLUDED_VAULT, LATER_VAULT]),
+      {[LATER_VAULT]: LATER_ASSET}
+    );
+    const factory = new FakeAllowlistedFactory([
+      GOOD_HOOK,
+      EXCLUDED_HOOK,
+      LATER_HOOK,
+    ]);
+    factory.creationCodeHashByHook[GOOD_HOOK] = ALLOWED_BUILD;
+    factory.creationCodeHashByHook[EXCLUDED_HOOK] = EXCLUDED_BUILD;
+    factory.creationCodeHashByHook[LATER_HOOK] = ALLOWED_BUILD;
+    const assets = new Set([KNOWN_ASSET]);
+    const metric = new CollectingMetric();
+    const enumerator = new FactoryHookEnumerator(
+      1,
+      [{...excludingFactory, vaultFamilies: [FAMILY]}],
+      readersFor({[FACTORY_A]: factory}),
+      new CollectingLogger(),
+      {vaultInspector: inspector, knownAssets: async () => assets, metric}
+    );
+
+    const first = await enumerator.enumerate();
+    expect([...first.keys()]).toEqual([GOOD_HOOK]);
+    expect(
+      enumerator.flagsByHook().get(GOOD_HOOK)?.poolManagerBalanceSlots
+    ).toEqual({[GOOD_VAULT]: 101n, [KNOWN_ASSET]: 263n});
+    // GOOD and LATER only: the excluded deployment never reaches the gate.
+    expect(inspector.vaultReads).toBe(2);
+    expect(rejectedReasons(metric)).toEqual(['excluded_creation_code']);
+
+    // LATER was deferred on its unknown asset; its re-check admits it.
+    assets.add(LATER_ASSET);
+    const second = await enumerator.enumerate();
+    expect([...second.keys()].sort()).toEqual([GOOD_HOOK, LATER_HOOK].sort());
+    expect(second.has(EXCLUDED_HOOK)).toBe(false);
   });
 });

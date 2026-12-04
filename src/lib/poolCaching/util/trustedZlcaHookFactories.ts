@@ -10,6 +10,13 @@ import {
 export const ERC4626_WRAPPER_HOOK_FACTORY_ON_MONAD =
   '0x33a9b9a7ca2e8744ba946c34fc38a1b34e9197fd';
 
+// A build (`creationCodeHashOf`) of the Monad ERC4626WrapperHookFactory that
+// cannot wrap under the SETTLE-first plan: its beforeSwap neither takes nor
+// deposits the input, so asset → vault reverts `CurrencyNotSettled` while the
+// V4Quoter still quotes it.
+export const ERC4626_WRAPPER_HOOK_BUILD_WITHOUT_WRAP_ON_MONAD =
+  '0x6d9536034d5af5527f9c82dd2ec3c9b41761c8840f5e2e099722a26ce296c77f';
+
 // The xStocks vaults on Monad: one TransparentUpgradeableProxy bytecode, one
 // implementation and one ProxyAdmin across all 1,266 vaults behind the
 // static wrap hooks in xStockWrapHooks.ts. The per-vault `owner`/`pauser`
@@ -90,6 +97,13 @@ export interface TrustedZlcaHookFactory {
    * rejection is final, logged and counted.
    */
   vaultFamilies?: readonly Erc4626VaultFamily[];
+  /**
+   * Builds this factory deploys that are never admitted: a deployment whose
+   * `creationCodeHashOf` is listed is rejected (`excluded_creation_code`).
+   * When set, a deployment whose hash the factory does not answer is
+   * rejected too (`creation_code_unreadable`). Lowercase.
+   */
+  excludedCreationCodeHashes?: readonly string[];
 }
 
 // Intersected with Record<number, ...> (matching ZLCA_HOOKS_PER_CHAIN's
@@ -109,6 +123,9 @@ export const TRUSTED_ZLCA_HOOK_FACTORIES_PER_CHAIN: Partial<
       settleBeforeSwap: true,
       sqrtPriceFromQuoter: true,
       vaultFamilies: [XSTOCKS_VAULT_FAMILY_ON_MONAD],
+      excludedCreationCodeHashes: [
+        ERC4626_WRAPPER_HOOK_BUILD_WITHOUT_WRAP_ON_MONAD,
+      ],
     },
   ],
 };
