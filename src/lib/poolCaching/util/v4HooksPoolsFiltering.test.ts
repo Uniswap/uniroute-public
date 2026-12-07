@@ -2065,16 +2065,19 @@ describe('permissioned-hook pools listed by pool id', () => {
 
   // N3XT's v4NDD adapters sit on the shared Sepolia PermissionedHooks. The QA
   // pool's fee 100 / tickSpacing 10 is off the canonical grid, so the
-  // registry lists it; the dev pool's 3000 / 60 is admitted by rule.
+  // registry lists it; the dev and beta pools' 3000 / 60 is admitted by rule.
   describe('N3XT NDD Sepolia pools', () => {
     const SEPOLIA_USDC = '0x1c7d4b196cb0c7b01d743fbc6116a902379c7238';
     const NDD_DEV_ADAPTER = '0xb368543e62c1bcc34732f52c0fecd48423eb6914';
     const NDD_QA_ADAPTER = '0xe0fe6792dfa4e38b73f7a7ecc6b7873f7d509728';
+    const NDD_BETA_ADAPTER = '0x2c412012341727f23c940ca01c27dccf6e702ae8';
     // Pool ids from the PoolManager's Initialize events.
     const NDD_DEV_POOL_ID =
       '0xd228da2d1886531e1fc63137bb9b2bb1ad2b466b5175cbfb555c91fa22d5a454';
     const NDD_QA_POOL_ID =
       '0xc798944e1d654ebde15719e6bb07638cf2fadc43da0ec55331bd79e6f53462e0';
+    const NDD_BETA_POOL_ID =
+      '0x50ea5db29642be54cee861b241ec9dfe4e4977ef577efe369f5d7377ad8a00fd';
     const createNddPool = (overrides: Partial<V4SubgraphPool> = {}) =>
       createPool({
         id: NDD_QA_POOL_ID,
@@ -2121,6 +2124,18 @@ describe('permissioned-hook pools listed by pool id', () => {
       ).toBe(NDD_DEV_POOL_ID);
     });
 
+    it('the beta id is the keccak of the USDC/v4NDD fee-3000 PoolKey', () => {
+      expect(
+        computeV4PoolId(
+          SEPOLIA_USDC,
+          NDD_BETA_ADAPTER,
+          3000,
+          60,
+          SEPOLIA_PERMISSIONED_HOOK
+        )
+      ).toBe(NDD_BETA_POOL_ID);
+    });
+
     const tests: {
       name: string;
       pool: V4SubgraphPool;
@@ -2139,6 +2154,21 @@ describe('permissioned-hook pools listed by pool id', () => {
           tickSpacing: '60',
           token1: {
             id: NDD_DEV_ADAPTER,
+            symbol: 'v4NDD',
+            name: 'Uniswap v4 N3XT Digital Dollar',
+            decimals: '2',
+          },
+        }),
+        admitted: true,
+      },
+      {
+        name: 'admits the canonical beta pool by rule',
+        pool: createNddPool({
+          id: NDD_BETA_POOL_ID,
+          feeTier: '3000',
+          tickSpacing: '60',
+          token1: {
+            id: NDD_BETA_ADAPTER,
             symbol: 'v4NDD',
             name: 'Uniswap v4 N3XT Digital Dollar',
             decimals: '2',
