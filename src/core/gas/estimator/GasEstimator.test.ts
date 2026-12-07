@@ -1,4 +1,4 @@
-import {describe, it, expect} from 'vitest';
+import {describe, it, expect, afterEach} from 'vitest';
 import {V2GasEstimator} from './V2GasEstimator';
 import {V3GasEstimator} from './V3GasEstimator';
 import {V4GasEstimator} from './V4GasEstimator';
@@ -23,6 +23,11 @@ import {
 } from './test/chainFeatures';
 import {Protocol} from '../../../models/pool/Protocol';
 import {ERC4626_WRAPPER_GAS_PER_CHAIN} from '../erc4626WrapperHookGasCalibration';
+import {
+  setDynamicZlcaHooks,
+  resetDynamicZlcaHooksForTest,
+} from '../../../lib/poolCaching/util/dynamicZlcaHooks';
+import {TRUSTED_ZLCA_HOOK_FACTORIES_PER_CHAIN} from '../../../lib/poolCaching/util/trustedZlcaHookFactories';
 
 const osakaChainFeatures = forcedChainFeatures('osaka');
 const amsterdamChainFeatures = forcedChainFeatures('amsterdam');
@@ -636,6 +641,78 @@ describe('GasEstimators', () => {
         );
 
         expect(gasDetails.gasUse).toBe(BigInt(97000));
+      });
+
+      describe('Monad ERC4626WrapperHook factory hook', () => {
+        // A hook the factory enumerator admitted: it inherits the factory
+        // entry's overhead through the dynamic ZLCA store.
+        const FACTORY_HOOK = '0x6a6f58a20315f4976e4dd6a9790231b19400a888';
+
+        function admitFactoryHook(): void {
+          const [monadFactory] =
+            TRUSTED_ZLCA_HOOK_FACTORIES_PER_CHAIN[ChainId.MONAD] ?? [];
+          if (!monadFactory) {
+            throw new Error('Monad trusted ZLCA factory is not configured');
+          }
+          setDynamicZlcaHooks(
+            ChainId.MONAD,
+            new Map([[FACTORY_HOOK, monadFactory.gasOverheadPerHop]])
+          );
+        }
+
+        const factoryHookPool = new V4Pool(
+          new Address('0x909369940f22dc1c143ac78753a33f41597138b1'),
+          new Address('0xabec6aeab037b77c09a2a99264f9c81a35b02649'),
+          0,
+          60,
+          FACTORY_HOOK,
+          BigInt(0),
+          '0x1bf5a7a658d2eae527867aa2051805f35bd0a6e09bf82152016845abe252d435',
+          BigInt(0),
+          BigInt(0)
+        );
+
+        afterEach(() => {
+          resetDynamicZlcaHooksForTest();
+        });
+
+        async function heuristicGasUse(): Promise<bigint> {
+          const estimator = new V4GasEstimator(
+            mockProvider,
+            freshPoolDetailsWrapper,
+            osakaChainFeatures
+          );
+          const route = new RouteBasic(Protocol.V4, [factoryHookPool]);
+          const quote = new QuoteBasic(
+            route,
+            BigInt(1000),
+            undefined,
+            undefined
+          );
+          return (await estimator.estimateRouteGas(quote, ChainId.MONAD, 1000))
+            .gasUse;
+        }
+
+        it('adds the factory overhead on top of the 97k V4 hop heuristic', async () => {
+          admitFactoryHook();
+
+          // Literal on purpose: 97_000 heuristic + 500_000 factory overhead.
+          expect(await heuristicGasUse()).toBe(597_000n);
+        });
+
+        it('covers the measured hook cost over a hookless V4 hop', async () => {
+          admitFactoryHook();
+
+          // Largest measured V4Quoter delta of a factory-hook hop over a
+          // hookless V4 hop on Monad (376_042 - 49_687).
+          expect((await heuristicGasUse()) - 97_000n).toBeGreaterThanOrEqual(
+            326_355n
+          );
+        });
+
+        it('falls back to the bare heuristic before the hook is enumerated', async () => {
+          expect(await heuristicGasUse()).toBe(97_000n);
+        });
       });
     });
 

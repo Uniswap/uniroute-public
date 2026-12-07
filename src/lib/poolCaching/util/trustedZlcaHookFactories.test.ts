@@ -100,7 +100,7 @@ describe('Monad ERC4626WrapperHook factory', () => {
       {
         factoryAddress: '0x33a9b9a7ca2e8744ba946c34fc38a1b34e9197fd',
         name: 'ERC4626WrapperHookFactory',
-        gasOverheadPerHop: 250_000n,
+        gasOverheadPerHop: 500_000n,
         settleBeforeSwap: true,
         sqrtPriceFromQuoter: true,
         vaultFamilies: [

@@ -118,8 +118,10 @@ export const TRUSTED_ZLCA_HOOK_FACTORIES_PER_CHAIN: Partial<
       factoryAddress: ERC4626_WRAPPER_HOOK_FACTORY_ON_MONAD,
       name: 'ERC4626WrapperHookFactory',
       // Same treatment as the statically listed xStock wrap hooks
-      // (XSTOCK_VAULT_WRAP_ZLCA_CONFIG in hooksAddressesAllowlist.ts).
-      gasOverheadPerHop: 250_000n,
+      // (XSTOCK_VAULT_WRAP_ZLCA_CONFIG in hooksAddressesAllowlist.ts), except
+      // the gas: a hop through this factory's hooks costs 281k-326k more than
+      // a hookless V4 hop (V4Quoter on Monad).
+      gasOverheadPerHop: 500_000n,
       settleBeforeSwap: true,
       sqrtPriceFromQuoter: true,
       vaultFamilies: [XSTOCKS_VAULT_FAMILY_ON_MONAD],
