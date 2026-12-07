@@ -454,6 +454,86 @@ describe('GasEstimators', () => {
         );
       });
 
+      it('applies the Amsterdam overhead on an Amsterdam chain', async () => {
+        const estimator = new V4GasEstimator(
+          mockProvider,
+          freshPoolDetailsWrapper,
+          amsterdamChainFeatures
+        );
+        const route = new RouteBasic(Protocol.V4, [v4PoolWithZlcaHook]);
+        const quote = new QuoteBasic(route, BigInt(1000), undefined, undefined);
+
+        const gasDetails = await estimator.estimateRouteGas(
+          quote,
+          ChainId.MAINNET,
+          1000
+        );
+
+        // Amsterdam V4 single-hop gasUse 182_000 + LitePSM USDS Amsterdam
+        // ZLCA overhead 340_000
+        expect(gasDetails.gasUse).toBe(BigInt(182000 + 340000));
+      });
+
+      it('adds the Amsterdam overhead once per hop for repeated hook hops', async () => {
+        const estimator = new V4GasEstimator(
+          mockProvider,
+          freshPoolDetailsWrapper,
+          amsterdamChainFeatures
+        );
+        const secondHop = new V4Pool(
+          token1,
+          token2,
+          0,
+          1,
+          LITEPSM_USDS_HOOK,
+          BigInt(0),
+          '0xa234567890123456789012345678901234567891',
+          BigInt(1000),
+          BigInt(0)
+        );
+        const route = new RouteBasic(Protocol.V4, [
+          v4PoolWithZlcaHook,
+          secondHop,
+        ]);
+        const quote = new QuoteBasic(route, BigInt(1000), undefined, undefined);
+
+        const gasDetails = await estimator.estimateRouteGas(
+          quote,
+          ChainId.MAINNET,
+          1000
+        );
+
+        // Amsterdam V4 two-hop gasUse 2000 + 2 * 165_000 + two LitePSM USDS
+        // Amsterdam overheads
+        expect(gasDetails.gasUse).toBe(BigInt(332000 + 2 * 340000));
+      });
+
+      it('does NOT apply the overhead on the quoter-gas base path on an Amsterdam chain', async () => {
+        const estimator = new V4GasEstimator(
+          mockProvider,
+          freshPoolDetailsWrapper,
+          amsterdamChainFeatures,
+          false,
+          true // v4UseQuoterGasAsBase
+        );
+        const route = new RouteBasic(Protocol.V4, [v4PoolWithZlcaHook]);
+        const quoterGas = 337_659n; // measured Amsterdam V4Quoter return for the hop
+        const quote = new QuoteBasic(
+          route,
+          BigInt(1000),
+          new V3QuoterResponseDetails(undefined, undefined, quoterGas),
+          undefined
+        );
+
+        const gasDetails = await estimator.estimateRouteGas(
+          quote,
+          ChainId.MAINNET,
+          1000
+        );
+
+        expect(gasDetails.gasUse).toBe(quoterGas);
+      });
+
       it('does NOT double-apply on the quoter-gas base path', async () => {
         const estimator = new V4GasEstimator(
           mockProvider,
@@ -977,6 +1057,78 @@ describe('GasEstimators', () => {
 
       // Same V3+V4 heuristic base as above + the LitePSM ZLCA overhead
       expect(gasDetails.gasUse).toBe(BigInt(225000 + 500000));
+    });
+
+    it('applies the Amsterdam ZLCA-hook overhead on a mixed route on an Amsterdam chain', async () => {
+      const amsterdamMixedEstimator = new MixedGasEstimator(
+        mockProvider,
+        freshPoolDetailsWrapper,
+        amsterdamChainFeatures
+      );
+      const v4ZlcaPool = new V4Pool(
+        token1,
+        token2,
+        0,
+        1,
+        '0x958a0904940f744f8c6b72c043ceee3ea34ae888', // LitePSM USDS mainnet
+        BigInt(0),
+        '0xb234567890123456789012345678901234567890',
+        BigInt(1000),
+        BigInt(0)
+      );
+      const route = new RouteBasic(Protocol.MIXED, [v3Pool1, v4ZlcaPool]);
+      const quote = new QuoteBasic(
+        route,
+        BigInt(1000),
+        {initializedTicksCrossedList: [2]},
+        undefined
+      );
+
+      const gasDetails = await amsterdamMixedEstimator.estimateRouteGas(
+        quote,
+        ChainId.MAINNET,
+        1000
+      );
+
+      // V3 section (2000 + 165000 + 15000 + 46000) + V4 section
+      // (2000 + 165000 + 15000) + the LitePSM USDS Amsterdam overhead
+      expect(gasDetails.gasUse).toBe(BigInt(228000 + 182000 + 340000));
+    });
+
+    it('does NOT apply the ZLCA-hook overhead on the MixedQuoter gas base on an Amsterdam chain', async () => {
+      const amsterdamMixedEstimator = new MixedGasEstimator(
+        mockProvider,
+        freshPoolDetailsWrapper,
+        amsterdamChainFeatures,
+        false,
+        true // v4UseQuoterGasAsBase
+      );
+      const v4ZlcaPool = new V4Pool(
+        token1,
+        token2,
+        0,
+        1,
+        '0x958a0904940f744f8c6b72c043ceee3ea34ae888', // LitePSM USDS mainnet
+        BigInt(0),
+        '0xb234567890123456789012345678901234567890',
+        BigInt(1000),
+        BigInt(0)
+      );
+      const route = new RouteBasic(Protocol.MIXED, [v3Pool1, v4ZlcaPool]);
+      const quote = new QuoteBasic(
+        route,
+        BigInt(1000),
+        {gasEstimate: BigInt(500_000)},
+        undefined
+      );
+
+      const gasDetails = await amsterdamMixedEstimator.estimateRouteGas(
+        quote,
+        ChainId.MAINNET,
+        1000
+      );
+
+      expect(gasDetails.gasUse).toBe(BigInt(500_000));
     });
 
     it('should estimate gas consistently across individual and mixed routes', async () => {

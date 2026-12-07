@@ -249,6 +249,20 @@ describe('TVL-bypass registries stay consistent with HOOKS_ADDRESSES_ALLOWLIST',
     }
   });
 
+  it('every mainnet ZLCA hook carries a positive Amsterdam per-hop gas overhead', () => {
+    // Mainnet is the chain that takes the Amsterdam gas regime. A missing
+    // value falls back to the Osaka value, which was measured against the
+    // lower Osaka heuristic base.
+    for (const [hook, config] of Object.entries(
+      ZLCA_HOOKS_PER_CHAIN[ChainId.MAINNET] ?? {}
+    )) {
+      expect(
+        config.amsterdamGasOverheadPerHop,
+        `ZLCA hook ${hook} on mainnet`
+      ).toBeGreaterThan(0n);
+    }
+  });
+
   it('admits the Arc native/ERC-20 USDC converter as a ZLCA hook priced from slot0', () => {
     // Zero-liquidity return-delta hook, so it is only reachable through the
     // TVL-bypass query and must be in both registries. Its pool is initialized

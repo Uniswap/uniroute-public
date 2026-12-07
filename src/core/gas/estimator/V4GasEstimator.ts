@@ -14,7 +14,7 @@ import {zlcaHookGasAdjustment} from '../zlcaHookGasCalibration';
 import {erc4626WrapperHookGasAdjustment} from '../erc4626WrapperHookGasCalibration';
 import {getGasToken} from '../../../lib/tokenUtils';
 import {CurrencyAmount} from '@uniswap/sdk-core';
-import {TOKEN_OVERHEAD} from '../gas-costs';
+import {gasRegimeForChain, TOKEN_OVERHEAD} from '../gas-costs';
 
 export class V4GasEstimator extends V3GasEstimator {
   /**
@@ -138,7 +138,11 @@ export class V4GasEstimator extends V3GasEstimator {
     // Hook overhead is NOT env-gated: the heuristic knows nothing about hook
     // execution. Only applied on this path — the quoter base above already
     // includes the hook callback.
-    const zlcaAdjustment = zlcaHookGasAdjustment(quote.route.path, chainId);
+    const zlcaAdjustment = zlcaHookGasAdjustment(
+      quote.route.path,
+      chainId,
+      gasRegimeForChain(chainId, this.chainFeatures)
+    );
     const erc4626Adjustment = erc4626WrapperHookGasAdjustment(
       quote.route.path,
       chainId

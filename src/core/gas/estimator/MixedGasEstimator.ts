@@ -236,7 +236,11 @@ export class MixedGasEstimator extends BaseGasEstimator {
     // base — quoter-based estimates already include the hook
     // callback.
     if (applyZlcaAdjustment) {
-      const zlcaAdjustment = zlcaHookGasAdjustment(quote.route.path, chainId);
+      const zlcaAdjustment = zlcaHookGasAdjustment(
+        quote.route.path,
+        chainId,
+        gasRegimeForChain(chainId, this.chainFeatures)
+      );
       if (zlcaAdjustment > 0n) {
         gasUseBn = gasUseBn.add(BigNumber.from(zlcaAdjustment.toString()));
       }

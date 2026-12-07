@@ -790,6 +790,14 @@ export interface ZlcaHookConfig {
   /** Per-hop gas overhead (gas units) added on the heuristic estimation path. */
   gasOverheadPerHop: bigint;
   /**
+   * Per-hop gas overhead under the Amsterdam gas regime (`gasRegimeForChain`
+   * in `core/gas/gas-costs.ts`). The Amsterdam heuristic base is higher, so
+   * this is the hook's excess over that base and can be lower than
+   * `gasOverheadPerHop`. When absent, `gasOverheadPerHop` applies on both
+   * regimes.
+   */
+  amsterdamGasOverheadPerHop?: bigint;
+  /**
    * Derive the pool's `sqrtPriceX96` (and tick) from a small V4Quoter probe
    * instead of the PoolManager's slot0. Set this for hooks that settle swaps
    * against reserves outside the PoolManager (an external DEX pool, an RFQ
@@ -870,19 +878,75 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
   Record<ChainId, Record<string, ZlcaHookConfig>>
 > &
   Record<number, Record<string, ZlcaHookConfig>> = {
+  // Values were measured on a mainnet fork at block 26,251,620 with the
+  // patched anvil, --hardfork osaka and amsterdam, same calldata. Each live
+  // pool of the hook was swapped through the Universal Router in both
+  // directions, exact in and exact out, in two V4 action envelopes and at
+  // up to four sizes, with a recipient that holds the output token and with
+  // a fresh recipient (zero output balance, or a new account for native
+  // out). The need is the largest eth_estimateGas minimum gas limit minus
+  // the heuristic estimate for the same route without this overhead (V4
+  // single hop: 97,000 Osaka, 182,000 Amsterdam).
+  // Amsterdam values (ROUTE-2488 method): only swaps that the V4Quoter
+  // quotes and that fill completely count, because uniroute cannot route
+  // the others. V4 quotes carry no tick list, so the heuristic has no tick
+  // term for V4, and the need uses swaps that cross at most one initialized
+  // tick. The Amsterdam value is the need plus 20%, rounded up to 10,000.
+  // The values cover the heuristic path only, and only a recipient that
+  // already holds the output token. A fresh recipient creates a new output
+  // slot once per transaction, not once per hop. Trading reserves that cost
+  // downstream (97,920 per new slot on Amsterdam, ROUTE-2487), so the fresh
+  // need is listed but not used.
   [ChainId.MAINNET]: {
-    [LITEPSM_AGGREGATOR_HOOK_USDS_ON_MAINNET]: {gasOverheadPerHop: 500_000n},
-    [LITEPSM_AGGREGATOR_HOOK_DAI_ON_MAINNET]: {gasOverheadPerHop: 500_000n},
+    // Osaka need 246,692. Amsterdam need 277,504 (fresh 368,449).
+    [LITEPSM_AGGREGATOR_HOOK_USDS_ON_MAINNET]: {
+      gasOverheadPerHop: 500_000n,
+      amsterdamGasOverheadPerHop: 340_000n,
+    },
+    // Osaka need 120,506. Amsterdam need 111,553 (fresh 195,244).
+    [LITEPSM_AGGREGATOR_HOOK_DAI_ON_MAINNET]: {
+      gasOverheadPerHop: 500_000n,
+      amsterdamGasOverheadPerHop: 140_000n,
+    },
+    // Osaka need 385,127. Amsterdam need 516,753 (fresh 534,241). Block 26,579,189.
     [USDD_PSM_HOOK_ON_MAINNET]: {
       gasOverheadPerHop: 500_000n,
+      amsterdamGasOverheadPerHop: 630_000n,
       sqrtPriceFromQuoter: true,
     },
-    [DUALPOOL_HOOK_ON_MAINNET]: {gasOverheadPerHop: 3_000_000n},
-    [ETORO_TOKENIZED_EQUITIES_RFQ_ON_MAINNET]: {gasOverheadPerHop: 250_000n},
-    [GUIDESTAR_STABLE_STABLE_HOOK_ON_MAINNET]: {gasOverheadPerHop: 50_000n},
-    [VOLATILE_PAIR_HOOK_ON_MAINNET]: {gasOverheadPerHop: 50_000n},
+    // Osaka need 4,003,411. The Osaka value is below the Osaka need.
+    // Amsterdam need 4,481,162 (fresh 4,251,855). Swaps above the pool's
+    // quotable size fill only in part, need up to 6,538,503 and are not
+    // counted, because the V4Quoter rejects them. Most of the gas is the
+    // hook's ERC-4626 vault withdraw and deposit, so it depends on the
+    // vault state at the measured block more than on the swap amount.
+    [DUALPOOL_HOOK_ON_MAINNET]: {
+      gasOverheadPerHop: 3_000_000n,
+      amsterdamGasOverheadPerHop: 5_380_000n,
+    },
+    // Osaka need 110,445. Amsterdam need 77,033 (fresh 182,924).
+    [ETORO_TOKENIZED_EQUITIES_RFQ_ON_MAINNET]: {
+      gasOverheadPerHop: 250_000n,
+      amsterdamGasOverheadPerHop: 100_000n,
+    },
+    // Osaka need 83,904. The Osaka value is below the Osaka need.
+    // Amsterdam need 98,420 (fresh 202,654).
+    [GUIDESTAR_STABLE_STABLE_HOOK_ON_MAINNET]: {
+      gasOverheadPerHop: 50_000n,
+      amsterdamGasOverheadPerHop: 120_000n,
+    },
+    // Osaka need 65,389. The Osaka value is below the Osaka need.
+    // Amsterdam need 270,474 (fresh 465,944), both at one tick crossing.
+    [VOLATILE_PAIR_HOOK_ON_MAINNET]: {
+      gasOverheadPerHop: 50_000n,
+      amsterdamGasOverheadPerHop: 330_000n,
+    },
+    // Paused at block 26,579,189, so no swap could be measured. The
+    // Amsterdam value is the one of the WETH-mode deployment below, which is
+    // the same hook contract.
     [FEW_V2_SHELL_HOOK_ON_MAINNET]: {
       gasOverheadPerHop: 500_000n,
+      amsterdamGasOverheadPerHop: 830_000n,
       sqrtPriceFromQuoter: true,
       // Native-ETH mode (useNativeCurrencyForWeth=true): the WETH leg is native
       // ETH (address(0)), which the quote override can't fund, so only the
@@ -891,8 +955,11 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
       settleBeforeSwap: true,
       poolManagerBalanceSlots: FEW_V2_SHELL_ERC20_BALANCE_SLOTS_ON_MAINNET,
     },
+    // Osaka need 514,396. The Osaka value is below the Osaka need.
+    // Amsterdam need 684,678 (fresh 684,678). Block 26,579,189.
     [FEW_V2_SHELL_HOOK_ON_MAINNET_2]: {
       gasOverheadPerHop: 500_000n,
+      amsterdamGasOverheadPerHop: 830_000n,
       sqrtPriceFromQuoter: true,
       // WETH mode (useNativeCurrencyForWeth=false): all four origin currencies
       // are ERC-20s, so every leg can be funded for quoting.
@@ -904,9 +971,17 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
     },
     // Pool is 1:1 with equal decimals, so slot0's 2^96 placeholder is already
     // correct — no sqrtPriceFromQuoter needed.
-    [FLETH_HOOK_ON_MAINNET]: {gasOverheadPerHop: 500_000n},
+    // Osaka need 60,910. Amsterdam need 359,443 (fresh 504,122), both at
+    // 20 ETH, where the hook's own gas rises from about 85,000 to 380,000.
+    [FLETH_HOOK_ON_MAINNET]: {
+      gasOverheadPerHop: 500_000n,
+      amsterdamGasOverheadPerHop: 440_000n,
+    },
+    // Osaka need 592,967. The Osaka value is below the Osaka need.
+    // Amsterdam need 796,435 (fresh 796,435). Block 26,579,189.
     [LOOPER_ORIGIN_ARM_HOOK_ON_MAINNET]: {
       gasOverheadPerHop: 500_000n,
+      amsterdamGasOverheadPerHop: 960_000n,
       settleBeforeSwap: true,
       // One-way LST->WETH: only the wstETH input is ever taken from the PM.
       poolManagerBalanceSlots: {
@@ -916,8 +991,10 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
     // crvUSD is a Vyper token (balances keyed keccak(slot, owner)), which
     // balanceStorageKey cannot express, so crvUSD sells quote against the
     // PoolManager's real crvUSD balance and revert above it.
+    // Osaka need 344,157. Amsterdam need 593,897 (fresh 594,363). Block 26,579,189.
     [CURVE_STABLE_NG_AGGREGATOR_ON_MAINNET]: {
       gasOverheadPerHop: 500_000n,
+      amsterdamGasOverheadPerHop: 720_000n,
       sqrtPriceFromQuoter: true,
       settleBeforeSwap: true,
       poolManagerBalanceSlots: {
@@ -2593,6 +2670,21 @@ export const SWAP_AND_SPRAY_HOOK_ON_BASE =
 // buy tax 90% decaying to the base over 6h.
 export const YIELD_FIELDS_HOOK_ON_ROBINHOOD =
   '0xb17f8f2028325be1ec3e2157e215c4107eae9fec';
+export const ROUTING_DYNAMIC_FEE_HOOK_ON_ROBINHOOD =
+  '0x75f2f994edee422bb1a4ae96d97ba9488d9728c0';
+export const CREAFUN_POOL_FEE_HOOK_ON_ROBINHOOD =
+  '0xe45a2cb0b9dbbbca5b883f8017d1ddfffded68cc';
+export const SIGILLO_FEE_HOOK_ON_MAINNET =
+  '0xc56914d2af31531da162606861be58dadbb400cc';
+export const SIGILLO_FEE_HOOK_ON_ROBINHOOD =
+  '0x561f40c103c0951902b89cd7408abf2d98ccc0cc';
+export const QAT_SWAP_HOOK_ON_MAINNET =
+  '0x85f7a7b290057720fc7a9196f0795d483af840cc';
+export const ROBIN_VISTA_HOOK_ON_MAINNET =
+  '0xc2988a37d611779ad34b561231ee33603d15a0cc';
+export const TIMBERLINE_HOOK_ON_BASE =
+  '0x0b7a2797af22345602b3af229157f15f22ae28cc';
+export const ZBASE_HOOK_ON_BASE = '0x1c00593150c313197ba40bdadc89be9201a0baec';
 // POOLZ
 export const POOLZ_FEE_HOOK_ON_ROBINHOOD =
   '0x4d51f3c2be02329c3270ce32ce1b38bd7fc620cc';
@@ -2642,6 +2734,9 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     UNI_HOOKS_SHARED_ON_MAINNET,
     EMA_DYNAMIC_FEE_HOOK_ON_MAINNET,
     ZETH_HOOK_ON_MAINNET,
+    SIGILLO_FEE_HOOK_ON_MAINNET,
+    QAT_SWAP_HOOK_ON_MAINNET,
+    ROBIN_VISTA_HOOK_ON_MAINNET,
     CURVE_STABLE_NG_AGGREGATOR_ON_MAINNET,
     IMDO_HOOK_ON_MAINNET,
     PANGEA_FEE_HOOK_V2_ON_MAINNET,
@@ -2893,6 +2988,8 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     SWAP_FEE_HOOK_ON_BASE,
     PANGEA_FEE_HOOK_V2_ON_BASE,
     UNI_HOOKS_SHARED_ON_BASE,
+    TIMBERLINE_HOOK_ON_BASE,
+    ZBASE_HOOK_ON_BASE,
     POOL_AGL_HOOK,
     MEMESTOCK_HOOK_ON_BASE,
     BANKR_INDEX_HOOK_ON_BASE,
@@ -3128,6 +3225,9 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     CALLPAD_HOOK_ON_ROBINHOOD,
     LIQUIDMINT_FEE_HOOK_ON_ROBINHOOD,
     YIELD_FIELDS_HOOK_ON_ROBINHOOD,
+    ROUTING_DYNAMIC_FEE_HOOK_ON_ROBINHOOD,
+    CREAFUN_POOL_FEE_HOOK_ON_ROBINHOOD,
+    SIGILLO_FEE_HOOK_ON_ROBINHOOD,
     INCOME_MARKET_HOOK_1000_ON_ROBINHOOD,
     SOVRN_HOOK_ON_ROBINHOOD,
     UP_ONLY_HOOK_ON_ROBINHOOD,

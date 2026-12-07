@@ -3,6 +3,7 @@ import {Pool} from '../../models/pool/Pool';
 import {V4Pool} from '../../models/pool/V4Pool';
 import {ZLCA_HOOKS_PER_CHAIN} from '../../lib/poolCaching/util/hooksAddressesAllowlist';
 import {getDynamicZlcaHooks} from '../../lib/poolCaching/util/dynamicZlcaHooks';
+import {GasRegime} from './gas-costs';
 
 /**
  * Returns the total gas-unit adjustment for a route, adding each ZLCA
@@ -18,10 +19,18 @@ import {getDynamicZlcaHooks} from '../../lib/poolCaching/util/dynamicZlcaHooks';
  * standard V4Quoter, so there is no per-protocol fallback table either.
  * Cardinality: bounded — only hooks in the curated registry contribute.
  *
+ * Under the Amsterdam gas regime a static entry's
+ * `amsterdamGasOverheadPerHop` applies when set. Factory-discovered dynamic
+ * hooks carry one value for both regimes.
+ *
  * Returns `0n` when the route has no ZLCA-hook legs; callers can use the
  * zero return safely without any extra branch.
  */
-export function zlcaHookGasAdjustment(path: Pool[], chainId: ChainId): bigint {
+export function zlcaHookGasAdjustment(
+  path: Pool[],
+  chainId: ChainId,
+  regime: GasRegime
+): bigint {
   const zlcaHooks = ZLCA_HOOKS_PER_CHAIN[chainId];
   // getDynamicZlcaHooks returns undefined until factory enumeration has
   // discovered hooks on this chain, so chains with neither a static registry
@@ -38,10 +47,12 @@ export function zlcaHookGasAdjustment(path: Pool[], chainId: ChainId): bigint {
     const hookLower = hooks.toLowerCase();
     // Static registry wins; factory-discovered dynamic ZLCA hooks
     // (dynamicZlcaHooks.ts) fall back to their factory's per-hop overhead.
-    total +=
-      zlcaHooks?.[hookLower]?.gasOverheadPerHop ??
-      dynamicZlcaHooks?.get(hookLower) ??
-      0n;
+    const config = zlcaHooks?.[hookLower];
+    const staticOverhead =
+      regime === 'amsterdam'
+        ? (config?.amsterdamGasOverheadPerHop ?? config?.gasOverheadPerHop)
+        : config?.gasOverheadPerHop;
+    total += staticOverhead ?? dynamicZlcaHooks?.get(hookLower) ?? 0n;
   }
   return total;
 }
