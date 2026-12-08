@@ -887,16 +887,19 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
   // out). The need is the largest eth_estimateGas minimum gas limit minus
   // the heuristic estimate for the same route without this overhead (V4
   // single hop: 97,000 Osaka, 182,000 Amsterdam).
-  // Amsterdam values (ROUTE-2488 method): only swaps that the V4Quoter
-  // quotes and that fill completely count, because uniroute cannot route
-  // the others. V4 quotes carry no tick list, so the heuristic has no tick
-  // term for V4, and the need uses swaps that cross at most one initialized
-  // tick. The Amsterdam value is the need plus 20%, rounded up to 10,000.
+  // Amsterdam values, and the Osaka values of DualPool, StablePair and
+  // VolatilePair (ROUTE-2488 method): only swaps that the V4Quoter quotes
+  // and that fill completely count, because uniroute cannot route the
+  // others. V4 quotes carry no tick list, so the heuristic has no tick term
+  // for V4, and the need uses swaps that cross at most one initialized
+  // tick. Larger swaps through a pool with concentrated liquidity can need
+  // more. The value is the need plus 20%, rounded up to 10,000. DualPool
+  // keeps its Osaka value, which is above that.
   // The values cover the heuristic path only, and only a recipient that
   // already holds the output token. A fresh recipient creates a new output
   // slot once per transaction, not once per hop. Trading reserves that cost
-  // downstream (97,920 per new slot on Amsterdam, ROUTE-2487), so the fresh
-  // need is listed but not used.
+  // downstream (97,920 per new slot on Amsterdam, ROUTE-2487, and the 1.3
+  // padding on Osaka), so the fresh need is listed but not used.
   [ChainId.MAINNET]: {
     // Osaka need 246,692. Amsterdam need 277,504 (fresh 368,449).
     [LITEPSM_AGGREGATOR_HOOK_USDS_ON_MAINNET]: {
@@ -914,10 +917,11 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
       amsterdamGasOverheadPerHop: 630_000n,
       sqrtPriceFromQuoter: true,
     },
-    // Osaka need 4,003,411. The Osaka value is below the Osaka need.
+    // Osaka need 2,047,430, and the Osaka value is 1.47 times the need.
     // Amsterdam need 4,481,162 (fresh 4,251,855). Swaps above the pool's
-    // quotable size fill only in part, need up to 6,538,503 and are not
-    // counted, because the V4Quoter rejects them. Most of the gas is the
+    // quotable size fill only in part, need up to 4,003,411 on Osaka and
+    // 6,538,503 on Amsterdam and are not counted, because the V4Quoter
+    // rejects them. Most of the gas is the
     // hook's ERC-4626 vault withdraw and deposit, so it depends on the
     // vault state at the measured block more than on the swap amount.
     [DUALPOOL_HOOK_ON_MAINNET]: {
@@ -929,16 +933,16 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
       gasOverheadPerHop: 250_000n,
       amsterdamGasOverheadPerHop: 100_000n,
     },
-    // Osaka need 83,904. The Osaka value is below the Osaka need.
-    // Amsterdam need 98,420 (fresh 202,654).
+    // Osaka need 104,017 (fresh 122,176). Amsterdam need 98,420 (fresh
+    // 202,654).
     [GUIDESTAR_STABLE_STABLE_HOOK_ON_MAINNET]: {
-      gasOverheadPerHop: 50_000n,
+      gasOverheadPerHop: 130_000n,
       amsterdamGasOverheadPerHop: 120_000n,
     },
-    // Osaka need 65,389. The Osaka value is below the Osaka need.
-    // Amsterdam need 270,474 (fresh 465,944), both at one tick crossing.
+    // Osaka need 122,605 (fresh 151,382). Amsterdam need 270,474 (fresh
+    // 465,944). All four are swaps that cross one initialized tick.
     [VOLATILE_PAIR_HOOK_ON_MAINNET]: {
-      gasOverheadPerHop: 50_000n,
+      gasOverheadPerHop: 150_000n,
       amsterdamGasOverheadPerHop: 330_000n,
     },
     // Paused at block 26,579,189, so no swap could be measured. The

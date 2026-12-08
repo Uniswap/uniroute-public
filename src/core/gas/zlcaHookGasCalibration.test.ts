@@ -274,8 +274,8 @@ describe('zlcaHookGasAdjustment for denylisted dynamic hooks', () => {
 
 describe('zlcaHookGasAdjustment gas regime', () => {
   // Measured values (ROUTE-2198), asserted explicitly so a registry edit
-  // shows up here. Osaka values are the pre-Amsterdam values, unchanged.
-  // Amsterdam values use the ROUTE-2488 method.
+  // shows up here. Amsterdam values, and the Osaka StablePair and
+  // VolatilePair values, use the ROUTE-2488 method.
   const MAINNET_OVERHEADS: [string, string, bigint, bigint][] = [
     [
       'LitePSM USDS',
@@ -286,8 +286,8 @@ describe('zlcaHookGasAdjustment gas regime', () => {
     ['LitePSM DAI', LITEPSM_AGGREGATOR_HOOK_DAI_ON_MAINNET, 500_000n, 140_000n],
     ['DualPool', DUALPOOL_HOOK_ON_MAINNET, 3_000_000n, 5_380_000n],
     ['eToro RFQ', ETORO_TOKENIZED_EQUITIES_RFQ_ON_MAINNET, 250_000n, 100_000n],
-    ['StablePair', GUIDESTAR_STABLE_STABLE_HOOK_ON_MAINNET, 50_000n, 120_000n],
-    ['VolatilePair', VOLATILE_PAIR_HOOK_ON_MAINNET, 50_000n, 330_000n],
+    ['StablePair', GUIDESTAR_STABLE_STABLE_HOOK_ON_MAINNET, 130_000n, 120_000n],
+    ['VolatilePair', VOLATILE_PAIR_HOOK_ON_MAINNET, 150_000n, 330_000n],
     ['flETH', FLETH_HOOK_ON_MAINNET, 500_000n, 440_000n],
   ];
 

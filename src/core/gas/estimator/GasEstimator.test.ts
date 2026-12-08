@@ -714,6 +714,91 @@ describe('GasEstimators', () => {
           expect(await heuristicGasUse()).toBe(97_000n);
         });
       });
+
+      // ROUTE-2488: the Osaka values of StablePair and VolatilePair were
+      // raised. The quoter base adds no overhead.
+      describe.each([
+        [
+          'StablePair',
+          '0x0000113dcf4add69999fad8f20f2b63f979bfcc0',
+          130_000n,
+          120_000n,
+        ],
+        [
+          'VolatilePair',
+          '0x000022ec4ebd6b12294396e852e4c3876b253cc0',
+          150_000n,
+          330_000n,
+        ],
+      ])('%s mainnet hook', (_name, hook, osakaOverhead, amsterdamOverhead) => {
+        const pool = new V4Pool(
+          token0,
+          token1,
+          0,
+          1,
+          hook,
+          BigInt(0),
+          '0xc234567890123456789012345678901234567890',
+          BigInt(1000),
+          BigInt(0)
+        );
+        const route = new RouteBasic(Protocol.V4, [pool]);
+
+        it('adds the Osaka overhead to the Osaka heuristic', async () => {
+          const estimator = new V4GasEstimator(
+            mockProvider,
+            freshPoolDetailsWrapper,
+            osakaChainFeatures,
+            true // aggHookGasCalibrationEnabled, as in prod
+          );
+          const gasDetails = await estimator.estimateRouteGas(
+            new QuoteBasic(route, BigInt(1000), undefined, undefined),
+            ChainId.MAINNET,
+            1000
+          );
+
+          expect(gasDetails.gasUse).toBe(97_000n + osakaOverhead);
+        });
+
+        it('keeps the Amsterdam overhead on the Amsterdam heuristic', async () => {
+          const estimator = new V4GasEstimator(
+            mockProvider,
+            freshPoolDetailsWrapper,
+            amsterdamChainFeatures,
+            true
+          );
+          const gasDetails = await estimator.estimateRouteGas(
+            new QuoteBasic(route, BigInt(1000), undefined, undefined),
+            ChainId.MAINNET,
+            1000
+          );
+
+          expect(gasDetails.gasUse).toBe(182_000n + amsterdamOverhead);
+        });
+
+        it('adds no overhead on the Osaka quoter-gas base path', async () => {
+          const estimator = new V4GasEstimator(
+            mockProvider,
+            freshPoolDetailsWrapper,
+            osakaChainFeatures,
+            true,
+            true // v4UseQuoterGasAsBase
+          );
+          const quoterGas = 64_214n; // measured V4Quoter return for the hop
+          const gasDetails = await estimator.estimateRouteGas(
+            new QuoteBasic(
+              route,
+              BigInt(1000),
+              new V3QuoterResponseDetails(undefined, undefined, quoterGas),
+              undefined
+            ),
+            ChainId.MAINNET,
+            1000
+          );
+
+          expect(gasDetails.gasUse).toBe(quoterGas);
+        });
+      });
     });
 
     describe('V4Quoter-return gas base (V4_USE_QUOTER_GAS_AS_BASE)', () => {
