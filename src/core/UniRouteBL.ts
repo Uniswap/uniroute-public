@@ -190,7 +190,9 @@ import {
   isZlcaHookSettleBeforeSwap,
 } from '../lib/poolCaching/util/hooksAddressesAllowlist';
 import {RedisCache} from '@uniswap/lib-cache/redis';
-import {CHAIN_TO_GAS_LIMIT_MAP} from './simulator/routing-api-port/gasLimit';
+import {simulationFailedGasUse} from './simulator/routing-api-port/gasLimit';
+import {gasRegimeForChain} from './gas/gas-costs';
+import {IChainFeatures} from '@uniswap/lib-chain-features';
 import {SwapOptionsUniversalRouter} from './simulator/sor-port/simulation-provider';
 import {SwapStep, UniversalRouterVersion} from '@uniswap/universal-router-sdk';
 import {
@@ -411,6 +413,7 @@ export class UniRouteBL implements IUniRoutedBL {
     private readonly tokenProvider: ITokenProvider,
     private readonly rpcProviderMap: Map<ChainId, JsonRpcProvider>,
     private readonly stateOverrideResolver: StateOverrideResolver,
+    private readonly chainFeatures: IChainFeatures,
     private readonly erc4626WrapperRegistry?: Erc4626WrapperRegistrySource,
     private readonly poolTransferProbe?: IPoolTransferProbe
   ) {
@@ -4419,9 +4422,13 @@ export class UniRouteBL implements IUniRoutedBL {
 
     // TODO: ROUTE-1003 -fix uniroute to port gas estimate heurisitcs from routing
     if (quoteSplit.simulationResult?.status === SimulationStatus.FAILED) {
-      finalGasUseEstimate = CHAIN_TO_GAS_LIMIT_MAP[chain.chainId].toBigInt();
+      finalGasUseEstimate = simulationFailedGasUse(
+        chain.chainId,
+        gasRegimeForChain(chain.chainId, this.chainFeatures),
+        totalGasUse
+      );
 
-      // Scale gas quote token and USD estimates proportionally based on the hardcoded chain gas limit
+      // Scale gas quote token and USD estimates proportionally based on the fallback gas use
       if (totalGasUse > 0n) {
         finalGasUseEstimateQuote =
           (gasCostInQuoteToken * finalGasUseEstimate) / totalGasUse;

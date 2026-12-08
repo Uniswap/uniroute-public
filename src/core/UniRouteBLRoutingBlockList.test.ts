@@ -53,6 +53,7 @@ import {FakeTokenHandler} from '../../tests/test-utils/FakeTokenHandler';
 import {create} from '@bufbuild/protobuf';
 import {QuoteRequestSchema} from '../../gen/uniroute/v1/api_pb';
 import {QuoteErrorReason, quoteErrorReasonOf} from '../lib/quoteErrorReason';
+import {forcedChainFeatures} from './gas/estimator/test/chainFeatures';
 
 class FakePoolDiscoverer implements IPoolDiscoverer<UniPoolInfo> {
   constructor(
@@ -257,7 +258,8 @@ describe('UniRouteBL.quote routing block list', () => {
       new QuoteRequestValidator(chainRepository, tokenProvider),
       tokenProvider,
       new Map<ChainId, JsonRpcProvider>(),
-      new StateOverrideResolver()
+      new StateOverrideResolver(),
+      forcedChainFeatures('osaka')
     );
   };
 

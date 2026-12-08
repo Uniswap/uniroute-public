@@ -153,6 +153,9 @@ import {
 } from '../models/hooks/namespaces';
 import {FeatureGatedTokensRepository} from '../stores/compliance/FeatureGatedTokensRepository';
 import {DiscoveryDegradedReason} from './pool-discovery/discoveryDegraded';
+import {forcedChainFeatures} from './gas/estimator/test/chainFeatures';
+
+const osakaChainFeatures = forcedChainFeatures('osaka');
 // Stub AGG_HOOKS_PER_CHAIN so the BestQuote leak-detection logic in UniRouteBL
 // has a stable, non-empty allow-list for MAINNET without depending on which hook
 // addresses are actually deployed in production.
@@ -911,7 +914,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         providers,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
       return uniRouteBL.quote(
         ctx,
@@ -1106,7 +1110,8 @@ describe('UniRouteBL', () => {
           quoteRequestValidator,
           tokenProvider,
           mockedRpcProviderMap,
-          stateOverrideResolver
+          stateOverrideResolver,
+          osakaChainFeatures
         );
         await bl.quote(
           ctx,
@@ -1153,7 +1158,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // First call should not use cached routes because cache is empty
@@ -1193,7 +1199,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const firstResponse = await uniRouteBL.quote(ctx, request);
@@ -1230,7 +1237,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // First call should not use cached routes because cache is empty
@@ -1270,7 +1278,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const firstResponse = await uniRouteBL.quote(ctx, request);
@@ -1324,7 +1333,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
     // Minimal Headers stand-in to avoid the lint warning about the
@@ -1969,7 +1979,8 @@ describe('UniRouteBL', () => {
             quoteRequestValidator,
             tokenProvider,
             rpcProviderMap,
-            stateOverrideResolver
+            stateOverrideResolver,
+            osakaChainFeatures
           );
         };
 
@@ -2352,7 +2363,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
     it('falls back to fresh discovery when every cached route is invalid for the request shape', async () => {
@@ -2439,7 +2451,8 @@ describe('UniRouteBL', () => {
           quoteRequestValidator,
           tokenProvider,
           mockedRpcProviderMap,
-          stateOverrideResolver
+          stateOverrideResolver,
+          osakaChainFeatures
         );
 
       const quoteExactIn = (routesRepository: IRoutesRepository) => {
@@ -2524,7 +2537,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const firstResponse = await uniRouteBL.quote(ctx, request);
@@ -2562,7 +2576,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const firstResponse = await uniRouteBL.quote(ctx, request);
@@ -2608,7 +2623,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const firstResponse = await uniRouteBL.quote(ctx, request);
@@ -2646,7 +2662,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const firstResponse = await uniRouteBL.quote(ctx, request);
@@ -2689,7 +2706,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // Populate the Uniswap cache
@@ -2745,7 +2763,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // First call: cache miss → async saves
@@ -2786,7 +2805,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const firstResponse = await uniRouteBL.quote(ctx, mixedRequest);
@@ -2828,7 +2848,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // Mixed protocol first call: cache miss (nothing saved yet for this key)
@@ -2871,7 +2892,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // First call: cache miss → async saves with mixed protocols
@@ -2951,7 +2973,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, monadRequest);
@@ -3012,7 +3035,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3058,7 +3082,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3121,7 +3146,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3183,7 +3209,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3247,7 +3274,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3367,7 +3395,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3533,7 +3562,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3631,7 +3661,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3719,7 +3750,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request, {
@@ -3792,7 +3824,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request, {
@@ -3854,7 +3887,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -3917,7 +3951,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request, {
@@ -4057,7 +4092,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
     it('omits routeCandidates when the flag is not set', async () => {
@@ -4470,7 +4506,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -4563,7 +4600,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -4610,7 +4648,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -4653,7 +4692,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.getCachedRoutes(ctx, request);
@@ -4691,7 +4731,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // Manually create a dummy route and cache it
@@ -4795,7 +4836,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -4844,7 +4886,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -4895,7 +4938,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -4939,7 +4983,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -4984,7 +5029,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -5055,7 +5101,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
       await uniRouteBL.quote(
         ctx,
@@ -5171,7 +5218,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request, {
@@ -5282,7 +5330,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request, {
@@ -5366,7 +5415,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request, {
@@ -5506,7 +5556,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       ).quote(testCtx, create(QuoteRequestSchema, message.payload), {
         permit2Disabled: message.headers['x-permit2-disabled'] === 'true',
         universalRouterSwapsteps:
@@ -5897,7 +5948,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         rpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       ).quote(testCtx, params.request ?? request, {
         universalRouterVersion: UniversalRouterVersion.V2_0,
         abortSignal: params.abortSignal,
@@ -7652,7 +7704,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       try {
@@ -7795,7 +7848,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request, {
@@ -7865,7 +7919,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -7978,7 +8033,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request, {
@@ -8092,7 +8148,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request, {
@@ -8199,7 +8256,8 @@ describe('UniRouteBL', () => {
           quoteRequestValidator,
           tokenProvider,
           mockedRpcProviderMap,
-          stateOverrideResolver
+          stateOverrideResolver,
+          osakaChainFeatures
         );
         try {
           return await uniRouteBL.quote(ctx, request, {
@@ -8327,7 +8385,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request, {
@@ -8346,6 +8405,133 @@ describe('UniRouteBL', () => {
       swapOptionsSpy.mockRestore();
       buildTradeSpy.mockRestore();
       buildSwapMethodParametersSpy.mockRestore();
+    });
+
+    describe('simulation FAILS under the Amsterdam gas regime', () => {
+      const quoteWithAmsterdamFeatures = async (quoteSplit: QuoteSplit) => {
+        const simulationEnabledConfig = {
+          ...serviceConfigAsync,
+          Simulation: {
+            ...serviceConfigAsync.Simulation,
+            Enabled: true,
+          },
+        };
+        const request = create(QuoteRequestSchema, {
+          ...baseRequest,
+          tradeType: 'EXACT_IN',
+          simulateFromAddress: '0x1234567890123456789012345678901234567890',
+          recipient: '0x1234567890123456789012345678901234567890',
+          slippageTolerance: 20,
+        });
+        const buildTradeSpy = vi
+          .spyOn(await import('../lib/methodParameters'), 'buildTrade')
+          .mockImplementation(mockBuildTrade);
+        const buildSwapMethodParametersSpy = vi
+          .spyOn(
+            await import('../lib/methodParameters'),
+            'buildSwapMethodParameters'
+          )
+          .mockImplementation(mockBuildSwapMethodParameters);
+        const swapOptionsSpy = vi
+          .spyOn(SwapOptionsFactory, 'createUniversalRouterOptions_2_0')
+          .mockReturnValue({
+            simulate: {fromAddress: request.simulateFromAddress},
+            slippageTolerance: new Percent(20, 100),
+          } as unknown as SwapOptionsUniversalRouter);
+        const uniRouteBL = new UniRouteBL(
+          simulationEnabledConfig,
+          redisCache,
+          chainRepository,
+          poolDiscoverer,
+          freshPoolDetailsWrapper,
+          tokenHandler,
+          quoteFetcher,
+          quoteSelector,
+          routeQuoteAllocator,
+          gasEstimateProvider,
+          noGasConverter,
+          routeRepository,
+          cachedRoutesRepository,
+          noRouteCacheRepository,
+          new MockedQuoteStrategy(quoteSplit),
+          new FailingSimulator(),
+          quoteRequestValidator,
+          tokenProvider,
+          mockedRpcProviderMap,
+          stateOverrideResolver,
+          forcedChainFeatures('amsterdam')
+        );
+        try {
+          return await uniRouteBL.quote(ctx, request, {
+            universalRouterVersion: UniversalRouterVersion.V2_0,
+          });
+        } finally {
+          swapOptionsSpy.mockRestore();
+          buildTradeSpy.mockRestore();
+          buildSwapMethodParametersSpy.mockRestore();
+        }
+      };
+
+      const v2Quote = (amount: bigint, gasUse: bigint) =>
+        new QuoteBasic(
+          new RouteBasic(Protocol.V2, [
+            new V2Pool(
+              new Address(baseRequest.tokenInAddress),
+              new Address(baseRequest.tokenOutAddress),
+              new Address('0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640'),
+              BigInt('1000000000000'),
+              BigInt('1000000000000')
+            ),
+          ]),
+          amount,
+          undefined,
+          {
+            gasUse,
+            gasPriceInWei: BigInt('30000000000'),
+            gasCostInWei: BigInt('4500000000000000'),
+            gasCostInEth: 0.0045,
+            gasCostInQuoteToken: BigInt('1000000'),
+            gasCostInUSD: 1.5,
+          }
+        );
+
+      it('uses the 390000 floor for a single hop', async () => {
+        // (150000 + 97920) * 1.1 = 272712 is below the 390000 floor.
+        const response = await quoteWithAmsterdamFeatures(
+          new QuoteSplit([v2Quote(BigInt('1234567890'), BigInt('150000'))])
+        );
+
+        expect(response.simulationStatus).equals(SimulationStatus.FAILED);
+        expect(response.gasUseEstimate).equals('390000');
+        // 1000000 * 390000 / 150000
+        expect(response.gasUseEstimateQuote).equals('2600000');
+        // 1.5 * 390000 / 150000
+        expect(response.gasUseEstimateUSD).equals('3.9');
+        // 1234567890 - 2600000
+        expect(response.quoteGasAdjusted).equals('1231967890');
+      });
+
+      it('uses the summed route heuristic of a split when it is above the floor', async () => {
+        // Three routes with 182000 heuristic gas each: (546000 + 97920) * 1.1 = 708312.
+        const response = await quoteWithAmsterdamFeatures(
+          new QuoteSplit([
+            v2Quote(BigInt('400000000'), BigInt('182000')),
+            v2Quote(BigInt('400000000'), BigInt('182000')),
+            v2Quote(BigInt('400000000'), BigInt('182000')),
+          ])
+        );
+
+        expect(response.simulationStatus).equals(SimulationStatus.FAILED);
+        expect(response.gasUseEstimate).equals('708312');
+        // 3000000 * 708312 / 546000
+        expect(response.gasUseEstimateQuote).equals('3891824');
+        // 4.5 * 708312 / 546000
+        expect(response.gasUseEstimateUSD).equals(
+          String((4.5 * 708312) / 546000)
+        );
+        // 1200000000 - 3891824
+        expect(response.quoteGasAdjusted).equals('1196108176');
+      });
     });
 
     it('should correctly set gasUseEstimateQuoteDecimals when simulation FAILS', async () => {
@@ -8433,7 +8619,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request, {
@@ -8512,7 +8699,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, simulationRequest, {
@@ -8567,7 +8755,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // No universalRouterVersion in options → defaults to V2_0 → simulation runs
@@ -8623,7 +8812,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, simulationRequest, {
@@ -8680,7 +8870,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, simulationRequest, {
@@ -8737,7 +8928,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, simulationRequest, {
@@ -8799,7 +8991,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, simulationRequest, {
@@ -8863,7 +9056,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, requestWithoutSimulate, {
@@ -8907,7 +9101,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.deleteCachedRoutes(ctx, request);
@@ -8946,7 +9141,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // First, manually create a dummy route and cache it
@@ -9076,7 +9272,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9179,7 +9376,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9263,7 +9461,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9347,7 +9546,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9431,7 +9631,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9501,7 +9702,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9576,7 +9778,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9651,7 +9854,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9726,7 +9930,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -9801,7 +10006,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const responseAt100 = await uniRouteBL.quote(ctx, request);
@@ -9870,7 +10076,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const responseAtNeg100 = await uniRouteBLNeg100.quote(ctx, request);
@@ -9937,7 +10144,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const responseAt0 = await uniRouteBL0.quote(ctx, request);
@@ -10100,7 +10308,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -10160,7 +10369,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -10247,7 +10457,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -10290,7 +10501,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // Sync + cache miss + all protocols = should NOT use reduced config
@@ -10337,7 +10549,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -10376,7 +10589,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
       await asyncBL.quote(ctx, request);
 
@@ -10406,7 +10620,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await syncBL.quote(ctx, request);
@@ -10445,7 +10660,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // Async + cache miss should NOT use reduced config even with partial protocols
@@ -10490,7 +10706,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // QuickRoute sync + cache miss + partial protocols should NOT use reduced config
@@ -10564,7 +10781,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
       // Decoded the way the HTTP handler decodes a TAPI request body.
       const response = await uniRouteBL.quote(
@@ -10644,7 +10862,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(ctx, request);
@@ -10910,7 +11129,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(
@@ -10951,7 +11171,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(
@@ -11002,7 +11223,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(
@@ -11048,7 +11270,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(
@@ -11094,7 +11317,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(
@@ -11147,7 +11371,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(
@@ -11200,7 +11425,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       await uniRouteBL.quote(
@@ -11253,7 +11479,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // External protocol without testAggHooks — treated as unexpected.
@@ -11311,7 +11538,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       // External protocol + testAggHooks=true — this is the expected path.
@@ -11377,7 +11605,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -11414,7 +11643,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
 
       const response = await uniRouteBL.quote(ctx, request);
@@ -11552,7 +11782,8 @@ describe('UniRouteBL', () => {
           quoteRequestValidator,
           tokenProvider,
           mockedRpcProviderMap,
-          stateOverrideResolver
+          stateOverrideResolver,
+          osakaChainFeatures
         );
 
       it.each(['EXACT_IN', 'EXACT_OUT'])(
@@ -11651,6 +11882,7 @@ describe('UniRouteBL', () => {
             tokenProvider,
             mockedRpcProviderMap,
             stateOverrideResolver,
+            osakaChainFeatures,
             undefined,
             probe
           );
@@ -11869,7 +12101,8 @@ describe('UniRouteBL', () => {
             quoteRequestValidator,
             tokenProvider,
             mockedRpcProviderMap,
-            stateOverrideResolver
+            stateOverrideResolver,
+            osakaChainFeatures
           ).quote(
             testCtx,
             create(QuoteRequestSchema, {
@@ -12355,7 +12588,8 @@ describe('UniRouteBL', () => {
         quoteRequestValidator,
         tokenProvider,
         mockedRpcProviderMap,
-        stateOverrideResolver
+        stateOverrideResolver,
+        osakaChainFeatures
       );
       const handlerContext = createHandlerContext({
         service: unirouteService,

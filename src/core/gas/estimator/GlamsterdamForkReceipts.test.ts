@@ -23,6 +23,7 @@ import {V2GasEstimator} from './V2GasEstimator';
 import {V3GasEstimator} from './V3GasEstimator';
 import {V4GasEstimator} from './V4GasEstimator';
 import {FakeFreshPoolDetailsWrapper} from './test/FakeFreshPoolDetailsWrapper';
+import {simulationFailedGasUse} from '../../simulator/routing-api-port/gasLimit';
 
 // Rows are gasUsed from Universal Router receipts on a Glamsterdam mainnet fork
 // at block 26,007,350 (revm 43.0.2, patched anvil), recipient already holding the
@@ -232,5 +233,49 @@ describe('Glamsterdam fork receipts', () => {
       Math.abs(Number(amsterdamGas) - row.amsterdamReceipt) /
         row.amsterdamReceipt
     ).toBeLessThanOrEqual(row.tolerance);
+  });
+
+  it.each(receipts)(
+    '$name simulation-failure fallback covers its Amsterdam receipt',
+    async row => {
+      const route = new RouteBasic(row.protocol, row.pools);
+      const quote = new QuoteBasic(
+        route,
+        1000n,
+        {initializedTicksCrossedList: row.initializedTicksCrossedList},
+        undefined
+      );
+      const amsterdamGas = (
+        await estimator(row.protocol, amsterdam).estimateRouteGas(
+          quote,
+          ChainId.MAINNET,
+          1000
+        )
+      ).gasUse;
+      expect(
+        simulationFailedGasUse(ChainId.MAINNET, 'amsterdam', amsterdamGas)
+      ).toBeGreaterThan(BigInt(row.amsterdamReceipt));
+    }
+  );
+
+  it('simulation-failure fallback covers the V3 single hop receipt for a first-time output token holder', async () => {
+    // Measured on the same fork with a recipient that did not hold the output token.
+    const firstTimeHolderReceipt = 280034n;
+    const quote = new QuoteBasic(
+      new RouteBasic(Protocol.V3, [v3UsdcWeth]),
+      1000n,
+      {initializedTicksCrossedList: [1]},
+      undefined
+    );
+    const amsterdamGas = (
+      await estimator(Protocol.V3, amsterdam).estimateRouteGas(
+        quote,
+        ChainId.MAINNET,
+        1000
+      )
+    ).gasUse;
+    expect(
+      simulationFailedGasUse(ChainId.MAINNET, 'amsterdam', amsterdamGas)
+    ).toBeGreaterThan(firstTimeHolderReceipt);
   });
 });
