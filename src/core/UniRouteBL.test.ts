@@ -1,5 +1,6 @@
 import {FakeTokenHandler} from '../../tests/test-utils/FakeTokenHandler';
 import {create, fromJson, toJson} from '@bufbuild/protobuf';
+import {ChainFeatures} from '@uniswap/lib-chain-features';
 import {getGasToken} from '../lib/tokenUtils';
 import {IQuoteStrategy} from './strategy/IQuoteStrategy';
 import {OnChainQuoteFetchError} from '../stores/quote/OnChainQuoteFetchError';
@@ -739,7 +740,8 @@ describe('UniRouteBL', () => {
   const tokenProvider = new TokenProvider();
   const quoteRequestValidator = new QuoteRequestValidator(
     chainRepository,
-    tokenProvider
+    tokenProvider,
+    new ChainFeatures({})
   );
   const tokenHandler = new TestTokenHandler();
   const quoteFetcher = new TestQuoteFetcher();

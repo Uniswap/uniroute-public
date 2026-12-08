@@ -51,6 +51,7 @@ import {UniRoutesRepository} from '../stores/route/uniroutes/UniRoutesRepository
 import {TokenProvider} from '../stores/token/provider/TokenProvider';
 import {FakeTokenHandler} from '../../tests/test-utils/FakeTokenHandler';
 import {create} from '@bufbuild/protobuf';
+import {ChainFeatures} from '@uniswap/lib-chain-features';
 import {QuoteRequestSchema} from '../../gen/uniroute/v1/api_pb';
 import {QuoteErrorReason, quoteErrorReasonOf} from '../lib/quoteErrorReason';
 import {forcedChainFeatures} from './gas/estimator/test/chainFeatures';
@@ -255,7 +256,11 @@ describe('UniRouteBL.quote routing block list', () => {
       new NoRouteCacheRepository(redisCache, config),
       quoteStrategy,
       new DummySimulator(),
-      new QuoteRequestValidator(chainRepository, tokenProvider),
+      new QuoteRequestValidator(
+        chainRepository,
+        tokenProvider,
+        new ChainFeatures({})
+      ),
       tokenProvider,
       new Map<ChainId, JsonRpcProvider>(),
       new StateOverrideResolver(),

@@ -22,6 +22,22 @@ import {Context} from '@uniswap/lib-uni/context';
 import {ChainId, SUPPORTED_CHAINS} from '../lib/config';
 import {QuoteErrorReason, quoteErrorReasonOf} from '../lib/quoteErrorReason';
 import {Protocol} from '../models/pool/Protocol';
+import {ChainFeatures, IChainFeatures} from '@uniswap/lib-chain-features';
+import {
+  featuresAtFork,
+  getForkLineage,
+} from '@uniswap/lib-sharedconfig/chainFeatures';
+
+const ethereumLineage = getForkLineage('ethereum');
+if (ethereumLineage === undefined) throw new Error('Missing Ethereum lineage');
+// MAINNET is pinned to Osaka and SEPOLIA to Amsterdam so the code size cap
+// tests do not depend on the live fork schedule in the shared table.
+const testChainFeatures = new ChainFeatures({
+  forced: new Map([
+    [ChainId.MAINNET, [...featuresAtFork(ethereumLineage, 'osaka')]],
+    [ChainId.SEPOLIA, [...featuresAtFork(ethereumLineage, 'amsterdam')]],
+  ]),
+});
 
 describe('QuoteRequestValidator', () => {
   let validator: QuoteRequestValidator;
@@ -45,6 +61,7 @@ describe('QuoteRequestValidator', () => {
     validator = new QuoteRequestValidator(
       mockChainRepository,
       mockTokenProvider,
+      testChainFeatures,
       [ChainId.MAINNET, ChainId.BASE, ChainId.SEPOLIA]
     );
   });
@@ -929,25 +946,184 @@ describe('QuoteRequestValidator', () => {
         expect(result?.error?.message).toMatch(/slot must be 32-byte hex/);
       });
 
-      it('rejects codeOverride larger than the contract size cap', async () => {
-        setupValidChain();
-        const request = createValidRequest();
-        // Over 24KB + 0x prefix.
-        const tooLarge = '0x' + 'aa'.repeat(24577);
-        request.stateOverrides = [
-          create(StateOverrideSchema, {
-            kind: {
-              case: 'rawState',
-              value: create(RawStateOverrideSchema, {
-                contractAddress: '0x3333333333333333333333333333333333333333',
-                stateDiff: {},
-                codeOverride: tooLarge,
-              }),
+      describe('codeOverride size cap', () => {
+        const codeOfBytes = (bytes: number) => '0x' + 'aa'.repeat(bytes);
+        const requestWithCodes = (
+          chainId: ChainId,
+          codeOverrides: string[]
+        ) => {
+          const mockChain = createMockChain(chainId);
+          vi.mocked(mockChainRepository.getChain).mockResolvedValue(mockChain);
+          const request = createValidRequest();
+          request.tokenInChainId = chainId;
+          request.tokenOutChainId = chainId;
+          request.stateOverrides = codeOverrides.map((codeOverride, index) =>
+            create(StateOverrideSchema, {
+              kind: {
+                case: 'rawState',
+                value: create(RawStateOverrideSchema, {
+                  contractAddress: `0x${(index + 1).toString(16).padStart(40, '3')}`,
+                  stateDiff: {},
+                  codeOverride,
+                }),
+              },
+            })
+          );
+          return request;
+        };
+        const requestWithCode = (chainId: ChainId, codeOverride: string) =>
+          requestWithCodes(chainId, [codeOverride]);
+
+        beforeEach(() => {
+          setupValidChain();
+        });
+
+        it('accepts 24576 bytes on a pre-Amsterdam chain', async () => {
+          const request = requestWithCode(ChainId.MAINNET, codeOfBytes(24576));
+          const result = await validator.validateInputs(request, ctx);
+          expect(result).toBeUndefined();
+        });
+
+        it('rejects 24577 bytes on a pre-Amsterdam chain', async () => {
+          const request = requestWithCode(ChainId.MAINNET, codeOfBytes(24577));
+          const result = await validator.validateInputs(request, ctx);
+          expect(result?.error?.code).toBe(400);
+          expect(result?.error?.message).toBe(
+            'RawStateOverride.codeOverride exceeds max byte size (24576 bytes on chainId 1)'
+          );
+          expect(quoteErrorReasonOf(result?.error)).toBe('code_too_large');
+        });
+
+        it('accepts 65536 bytes on an Amsterdam chain', async () => {
+          const request = requestWithCode(ChainId.SEPOLIA, codeOfBytes(65536));
+          const result = await validator.validateInputs(request, ctx);
+          expect(result).toBeUndefined();
+        });
+
+        it('rejects 65537 bytes on an Amsterdam chain', async () => {
+          const request = requestWithCode(ChainId.SEPOLIA, codeOfBytes(65537));
+          const result = await validator.validateInputs(request, ctx);
+          expect(result?.error?.code).toBe(400);
+          expect(result?.error?.message).toBe(
+            `RawStateOverride.codeOverride exceeds max byte size (65536 bytes on chainId ${ChainId.SEPOLIA})`
+          );
+          expect(quoteErrorReasonOf(result?.error)).toBe('code_too_large');
+        });
+
+        it('accepts code overrides totalling 262144 bytes', async () => {
+          const request = requestWithCodes(ChainId.SEPOLIA, [
+            codeOfBytes(65536),
+            codeOfBytes(65536),
+            codeOfBytes(65536),
+            codeOfBytes(65536),
+          ]);
+          const result = await validator.validateInputs(request, ctx);
+          expect(result).toBeUndefined();
+        });
+
+        it('rejects code overrides totalling 262145 bytes', async () => {
+          const request = requestWithCodes(ChainId.SEPOLIA, [
+            codeOfBytes(65536),
+            codeOfBytes(65536),
+            codeOfBytes(65536),
+            codeOfBytes(65536),
+            codeOfBytes(1),
+          ]);
+          const result = await validator.validateInputs(request, ctx);
+          expect(result?.error?.code).toBe(400);
+          expect(result?.error?.message).toBe(
+            'RawStateOverride.codeOverride total exceeds max byte size (262144 bytes)'
+          );
+          expect(quoteErrorReasonOf(result?.error)).toBe(
+            'code_total_too_large'
+          );
+        });
+
+        it('rejects non-hex code between the two limits on an Amsterdam chain', async () => {
+          const request = requestWithCode(
+            ChainId.SEPOLIA,
+            '0x' + 'zz'.repeat(30000)
+          );
+          const result = await validator.validateInputs(request, ctx);
+          expect(result?.error?.message).toBe(
+            'RawStateOverride.codeOverride must be hex bytecode'
+          );
+        });
+
+        it('rejects odd-length code between the two limits on an Amsterdam chain', async () => {
+          const request = requestWithCode(
+            ChainId.SEPOLIA,
+            codeOfBytes(30000) + 'a'
+          );
+          const result = await validator.validateInputs(request, ctx);
+          expect(result?.error?.message).toBe(
+            'RawStateOverride.codeOverride must be hex bytecode'
+          );
+        });
+
+        it('does not query chain features without a codeOverride', async () => {
+          const queriedChains: number[] = [];
+          const recordingChainFeatures: IChainFeatures = {
+            hasFeature: chainId => {
+              queriedChains.push(chainId);
+              return true;
             },
-          }),
-        ];
-        const result = await validator.validateInputs(request, ctx);
-        expect(result?.error?.message).toMatch(/exceeds max byte size/);
+            hasAll: chainId => {
+              queriedChains.push(chainId);
+              return true;
+            },
+            hasAny: chainId => {
+              queriedChains.push(chainId);
+              return true;
+            },
+          };
+          validator = new QuoteRequestValidator(
+            mockChainRepository,
+            mockTokenProvider,
+            recordingChainFeatures,
+            [ChainId.MAINNET]
+          );
+          const request = createValidRequest();
+          request.stateOverrides = [
+            create(StateOverrideSchema, {
+              kind: {
+                case: 'rawState',
+                value: create(RawStateOverrideSchema, {
+                  contractAddress: '0x3333333333333333333333333333333333333333',
+                  stateDiff: {[VALID_SLOT]: VALID_VALUE},
+                }),
+              },
+            }),
+          ];
+          expect(await validator.validateInputs(request, ctx)).toBeUndefined();
+          expect(queriedChains).toEqual([]);
+        });
+
+        it('falls back to 24576 bytes when chain features throw', async () => {
+          const throwingChainFeatures: IChainFeatures = {
+            hasFeature: () => {
+              throw new Error('unknown chain');
+            },
+            hasAll: () => {
+              throw new Error('unknown chain');
+            },
+            hasAny: () => {
+              throw new Error('unknown chain');
+            },
+          };
+          validator = new QuoteRequestValidator(
+            mockChainRepository,
+            mockTokenProvider,
+            throwingChainFeatures,
+            [ChainId.SEPOLIA]
+          );
+          const accepted = requestWithCode(ChainId.SEPOLIA, codeOfBytes(24576));
+          expect(await validator.validateInputs(accepted, ctx)).toBeUndefined();
+          const rejected = requestWithCode(ChainId.SEPOLIA, codeOfBytes(24577));
+          const result = await validator.validateInputs(rejected, ctx);
+          expect(result?.error?.code).toBe(400);
+          expect(result?.error?.message).toMatch(/\(24576 bytes on chainId/);
+        });
       });
 
       it('rejects balanceMappingSlot above uint256 max', async () => {

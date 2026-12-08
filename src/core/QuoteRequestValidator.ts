@@ -14,15 +14,17 @@ import {QuoteErrorReason, quoteErrorData} from '../lib/quoteErrorReason';
 import {IChainRepository} from '../stores/chain/IChainRepository';
 import {ITokenProvider} from '../stores/token/provider/TokenProvider';
 import {Context} from '@uniswap/lib-uni/context';
+import {
+  EIP_170_MAX_CODE_BYTES,
+  IChainFeatures,
+  maxContractCodeBytes,
+} from '@uniswap/lib-chain-features';
 
 const MAX_STATE_OVERRIDES = 16;
+// unirpc-go caps request bodies at 1 MiB, and 256 KiB is 512 KiB as hex.
+const MAX_TOTAL_CODE_OVERRIDE_BYTES = 262_144;
 const MAX_STATE_DIFF_ENTRIES = 32;
 const HEX_32 = /^0x[0-9a-fA-F]{64}$/;
-// Spurious Dragon contract size limit is 24576 bytes; with `0x` prefix and
-// 2 hex chars per byte that's 49154. We allow a small margin for trusted
-// mock contracts but reject obviously-pathological blobs early — sim
-// backends would otherwise carry them over the wire on every retry.
-const MAX_CODE_OVERRIDE_HEX_LEN = 49154;
 // Bigint amounts fit comfortably in 80 decimal digits (2^256 is 78 digits).
 // Any longer is either a parser bug or a probe; bound first by length to
 // keep the BigInt parser from chewing on pathological inputs, then by
@@ -60,6 +62,7 @@ export class QuoteRequestValidator {
   constructor(
     private readonly chainRepository: IChainRepository,
     private readonly tokenProvider: ITokenProvider,
+    private readonly chainFeatures: IChainFeatures,
     // Chains where state-override-bearing requests will reach a backend
     // that supports overrides (eth_simulateV1 or its unirpc_simulateV0
     // polyfill). Reject overrides on other chains rather than routing
@@ -244,7 +247,7 @@ export class QuoteRequestValidator {
     overrides: StateOverride[],
     chainId: number,
     tokenInAddress: string,
-    _ctx: Context
+    ctx: Context
   ): {message: string; reason: string} | undefined {
     if (overrides.length === 0) return undefined;
     if (!this.stateOverridesSupportedChains.includes(chainId)) {
@@ -315,6 +318,7 @@ export class QuoteRequestValidator {
       }
       seenBalanceTargets.add(key);
     }
+    let totalCodeOverrideBytes = 0;
     for (const override of overrides) {
       const kind = override.kind;
       if (kind.case === 'tokenBalance') {
@@ -449,11 +453,12 @@ export class QuoteRequestValidator {
           }
         }
         if (codeOverride !== undefined) {
-          if (codeOverride.length > MAX_CODE_OVERRIDE_HEX_LEN) {
+          // Sim backends would otherwise carry oversized blobs on every retry.
+          const maxCodeBytes = this.maxCodeOverrideBytes(chainId, ctx);
+          // `0x` prefix plus 2 hex chars per byte.
+          if (codeOverride.length > 2 + maxCodeBytes * 2) {
             return {
-              message: `RawStateOverride.codeOverride exceeds max byte size (${
-                (MAX_CODE_OVERRIDE_HEX_LEN - 2) / 2
-              } bytes)`,
+              message: `RawStateOverride.codeOverride exceeds max byte size (${maxCodeBytes} bytes on chainId ${chainId})`,
               reason: 'code_too_large',
             };
           }
@@ -461,6 +466,13 @@ export class QuoteRequestValidator {
             return {
               message: 'RawStateOverride.codeOverride must be hex bytecode',
               reason: 'invalid_code',
+            };
+          }
+          totalCodeOverrideBytes += (codeOverride.length - 2) / 2;
+          if (totalCodeOverrideBytes > MAX_TOTAL_CODE_OVERRIDE_BYTES) {
+            return {
+              message: `RawStateOverride.codeOverride total exceeds max byte size (${MAX_TOTAL_CODE_OVERRIDE_BYTES} bytes)`,
+              reason: 'code_total_too_large',
             };
           }
         }
@@ -472,5 +484,18 @@ export class QuoteRequestValidator {
       }
     }
     return undefined;
+  }
+
+  private maxCodeOverrideBytes(chainId: number, ctx: Context): number {
+    try {
+      return maxContractCodeBytes(this.chainFeatures, chainId);
+    } catch (err) {
+      // Keeps a 400 instead of a 500 for an unknown chain.
+      ctx.logger.warn('Chain features lookup failed for codeOverride cap', {
+        chainId,
+        errorName: err instanceof Error ? err.name : 'unknown',
+      });
+      return EIP_170_MAX_CODE_BYTES;
+    }
   }
 }
