@@ -14,6 +14,7 @@ import {
   V2_BASE_SWAP_COST,
   V2_COST_PER_EXTRA_HOP,
 } from '../gas-costs';
+import {v4CrossingGas} from '../v4CrossingGas';
 import {getGasToken} from '../../../lib/tokenUtils';
 import {CurrencyAmount} from '@uniswap/sdk-core';
 import {QuoteBasic} from '../../../models/quote/QuoteBasic';
@@ -194,7 +195,22 @@ export class MixedGasEstimator extends BaseGasEstimator {
     );
     const uninitializedTickGasUse = COST_PER_UNINIT_TICK.mul(0);
 
-    baseGasUse = baseGasUse.add(tickGasUse).add(uninitializedTickGasUse);
+    // Ticks crossed by the V4 hops, read from the MixedQuoterV2 gas. That
+    // quoter returns no V3 tick list, so this also covers the V3 hops of a
+    // route with a V4 hop. Zero for a route without a V4 hop (MixedQuoterV1,
+    // V3 ticks counted above).
+    const crossingGasUse = v4CrossingGas(
+      quote.route.path,
+      quoterGas,
+      chainId,
+      regime,
+      'mixed'
+    );
+
+    baseGasUse = baseGasUse
+      .add(tickGasUse)
+      .add(uninitializedTickGasUse)
+      .add(crossingGasUse.toString());
 
     return this.buildGasDetailsWithCalibration(
       quote,

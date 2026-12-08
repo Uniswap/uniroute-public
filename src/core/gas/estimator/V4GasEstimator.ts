@@ -15,6 +15,7 @@ import {erc4626WrapperHookGasAdjustment} from '../erc4626WrapperHookGasCalibrati
 import {getGasToken} from '../../../lib/tokenUtils';
 import {CurrencyAmount} from '@uniswap/sdk-core';
 import {gasRegimeForChain, TOKEN_OVERHEAD} from '../gas-costs';
+import {v4CrossingGas} from '../v4CrossingGas';
 
 export class V4GasEstimator extends V3GasEstimator {
   /**
@@ -138,17 +139,29 @@ export class V4GasEstimator extends V3GasEstimator {
     // Hook overhead is NOT env-gated: the heuristic knows nothing about hook
     // execution. Only applied on this path — the quoter base above already
     // includes the hook callback.
+    const regime = gasRegimeForChain(chainId, this.chainFeatures);
     const zlcaAdjustment = zlcaHookGasAdjustment(
       quote.route.path,
       chainId,
-      gasRegimeForChain(chainId, this.chainFeatures)
+      regime
     );
     const erc4626Adjustment = erc4626WrapperHookGasAdjustment(
       quote.route.path,
       chainId
     );
 
-    const totalAdjustment = calibration + zlcaAdjustment + erc4626Adjustment;
+    // V4 quotes carry no tick list, so the inherited heuristic prices no
+    // crossing for V4 hops. This term reads it from the quoter gas.
+    const crossingGas = v4CrossingGas(
+      quote.route.path,
+      quoterGas,
+      chainId,
+      regime,
+      'v4'
+    );
+
+    const totalAdjustment =
+      calibration + zlcaAdjustment + erc4626Adjustment + crossingGas;
     if (totalAdjustment === 0n) {
       return heuristicGasDetails;
     }

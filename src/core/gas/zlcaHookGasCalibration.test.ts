@@ -16,11 +16,17 @@ import {
   GUIDESTAR_STABLE_STABLE_HOOK_ON_MAINNET,
   VOLATILE_PAIR_HOOK_ON_MAINNET,
   FLETH_HOOK_ON_MAINNET,
+  USDD_PSM_HOOK_ON_MAINNET,
+  FEW_V2_SHELL_HOOK_ON_MAINNET,
+  FEW_V2_SHELL_HOOK_ON_MAINNET_2,
+  LOOPER_ORIGIN_ARM_HOOK_ON_MAINNET,
+  CURVE_STABLE_NG_AGGREGATOR_ON_MAINNET,
   GUIDESTAR_STABLE_STABLE_HOOK_ON_ARBITRUM,
 } from '../../lib/poolCaching/util/hooksAddressesAllowlist';
 
 // Registry values asserted explicitly so a registry edit shows up here.
-const LITEPSM_OVERHEAD = 500_000n;
+const LITEPSM_USDS_OVERHEAD = 300_000n;
+const LITEPSM_DAI_OVERHEAD = 150_000n;
 const DUALPOOL_OVERHEAD = 3_000_000n;
 
 const UNREGISTERED_HOOK_ADDR = '0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef';
@@ -94,7 +100,7 @@ describe('zlcaHookGasAdjustment', () => {
         ChainId.MAINNET,
         'osaka'
       )
-    ).toBe(LITEPSM_OVERHEAD);
+    ).toBe(LITEPSM_USDS_OVERHEAD);
   });
 
   it('returns the overhead for a LitePSM DAI hook leg on mainnet', () => {
@@ -104,7 +110,7 @@ describe('zlcaHookGasAdjustment', () => {
         ChainId.MAINNET,
         'osaka'
       )
-    ).toBe(LITEPSM_OVERHEAD);
+    ).toBe(LITEPSM_DAI_OVERHEAD);
   });
 
   it('returns the dualpool overhead for a dualpool hook leg on mainnet', () => {
@@ -137,7 +143,7 @@ describe('zlcaHookGasAdjustment', () => {
         ChainId.MAINNET,
         'osaka'
       )
-    ).toBe(2n * LITEPSM_OVERHEAD);
+    ).toBe(LITEPSM_USDS_OVERHEAD + LITEPSM_DAI_OVERHEAD);
   });
 
   it('sums distinct per-hook overheads across a LitePSM leg and a dualpool leg', () => {
@@ -150,7 +156,7 @@ describe('zlcaHookGasAdjustment', () => {
         ChainId.MAINNET,
         'osaka'
       )
-    ).toBe(LITEPSM_OVERHEAD + DUALPOOL_OVERHEAD);
+    ).toBe(LITEPSM_USDS_OVERHEAD + DUALPOOL_OVERHEAD);
   });
 
   it('only counts ZLCA legs in a mixed route (V2 + ZLCA hook + non-ZLCA hook)', () => {
@@ -164,7 +170,7 @@ describe('zlcaHookGasAdjustment', () => {
         ChainId.MAINNET,
         'osaka'
       )
-    ).toBe(LITEPSM_OVERHEAD);
+    ).toBe(LITEPSM_USDS_OVERHEAD);
   });
 
   it('matches lookup regardless of hook-address case', () => {
@@ -178,7 +184,7 @@ describe('zlcaHookGasAdjustment', () => {
       ChainId.MAINNET,
       'osaka'
     );
-    expect(checksummed).toBe(LITEPSM_OVERHEAD);
+    expect(checksummed).toBe(LITEPSM_USDS_OVERHEAD);
   });
 });
 
@@ -273,22 +279,36 @@ describe('zlcaHookGasAdjustment for denylisted dynamic hooks', () => {
 });
 
 describe('zlcaHookGasAdjustment gas regime', () => {
-  // Measured values (ROUTE-2198), asserted explicitly so a registry edit
-  // shows up here. Amsterdam values, and the Osaka StablePair and
-  // VolatilePair values, use the ROUTE-2488 method.
+  // Measured values, asserted explicitly so a registry edit shows up here.
   const MAINNET_OVERHEADS: [string, string, bigint, bigint][] = [
     [
       'LitePSM USDS',
       LITEPSM_AGGREGATOR_HOOK_USDS_ON_MAINNET,
-      500_000n,
+      300_000n,
       340_000n,
     ],
-    ['LitePSM DAI', LITEPSM_AGGREGATOR_HOOK_DAI_ON_MAINNET, 500_000n, 140_000n],
+    ['LitePSM DAI', LITEPSM_AGGREGATOR_HOOK_DAI_ON_MAINNET, 150_000n, 140_000n],
     ['DualPool', DUALPOOL_HOOK_ON_MAINNET, 3_000_000n, 5_380_000n],
-    ['eToro RFQ', ETORO_TOKENIZED_EQUITIES_RFQ_ON_MAINNET, 250_000n, 100_000n],
+    ['eToro RFQ', ETORO_TOKENIZED_EQUITIES_RFQ_ON_MAINNET, 140_000n, 100_000n],
     ['StablePair', GUIDESTAR_STABLE_STABLE_HOOK_ON_MAINNET, 130_000n, 120_000n],
     ['VolatilePair', VOLATILE_PAIR_HOOK_ON_MAINNET, 150_000n, 330_000n],
-    ['flETH', FLETH_HOOK_ON_MAINNET, 500_000n, 440_000n],
+    ['flETH', FLETH_HOOK_ON_MAINNET, 400_000n, 450_000n],
+    ['USDD PSM', USDD_PSM_HOOK_ON_MAINNET, 500_000n, 630_000n],
+    // The paused native-ETH deployment shares the WETH-mode values.
+    ['Few V2 Shell native', FEW_V2_SHELL_HOOK_ON_MAINNET, 620_000n, 830_000n],
+    ['Few V2 Shell WETH', FEW_V2_SHELL_HOOK_ON_MAINNET_2, 620_000n, 830_000n],
+    [
+      'Looper Origin ARM',
+      LOOPER_ORIGIN_ARM_HOOK_ON_MAINNET,
+      720_000n,
+      960_000n,
+    ],
+    [
+      'Curve StableSwap-NG aggregator',
+      CURVE_STABLE_NG_AGGREGATOR_ON_MAINNET,
+      500_000n,
+      720_000n,
+    ],
   ];
 
   it.each(MAINNET_OVERHEADS)(

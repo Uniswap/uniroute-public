@@ -452,10 +452,10 @@ describe('GasEstimators', () => {
           1000
         );
 
-        // Base V4 single-hop gasUse 97_000 + LitePSM ZLCA overhead 500_000
-        expect(gasDetails.gasUse).toBe(BigInt(97000 + 500000));
+        // Base V4 single-hop gasUse 97_000 + LitePSM ZLCA overhead 300_000
+        expect(gasDetails.gasUse).toBe(BigInt(97000 + 300000));
         expect(gasDetails.gasCostInWei).toBe(
-          BigInt(1000) * BigInt(97000 + 500000)
+          BigInt(1000) * BigInt(97000 + 300000)
         );
       });
 
@@ -593,7 +593,7 @@ describe('GasEstimators', () => {
           );
 
           expect(heuristicGas.gasUse).toBe(
-            97_000n + 500_000n + wrapperOverhead
+            97_000n + 300_000n + wrapperOverhead
           );
 
           const quoterEstimator = new V4GasEstimator(
@@ -1218,7 +1218,7 @@ describe('GasEstimators', () => {
       );
 
       // Same V3+V4 heuristic base as above + the LitePSM ZLCA overhead
-      expect(gasDetails.gasUse).toBe(BigInt(225000 + 500000));
+      expect(gasDetails.gasUse).toBe(BigInt(225000 + 300000));
     });
 
     it('applies the Amsterdam ZLCA-hook overhead on a mixed route on an Amsterdam chain', async () => {

@@ -203,6 +203,55 @@ export const SINGLE_HOP_OVERHEAD = (
   }
 };
 
+// The V4Quoter `gasEstimate` of a hookless route that crosses no initialized
+// tick, measured on the production mainnet V4Quoter through the production
+// multicall with the PoolManager account already warm (every quote after the
+// first in a batch). The first hop includes the PoolManager unlock.
+export const V4_QUOTER_ZERO_CROSSING_GAS = (
+  regime: GasRegime
+): {firstHop: bigint; extraHop: bigint} => {
+  switch (regime) {
+    case 'osaka':
+      return {firstHop: 41_400n, extraHop: 36_600n};
+    case 'amsterdam':
+      return {firstHop: 63_000n, extraHop: 58_200n};
+  }
+};
+
+// The same for the MixedQuoterV2 `gasEstimate`, per hop kind. The
+// MixedQuoterV2 unlocks the PoolManager once per V4 hop, computes V2 hops
+// from reserves without gas, and charges a fixed 20,000 for an ETH/WETH wrap
+// or unwrap step.
+export const MIXED_QUOTER_ZERO_CROSSING_GAS = (
+  regime: GasRegime
+): {v4Hop: bigint; v3Hop: bigint; v2Hop: bigint; wrapHop: bigint} => {
+  switch (regime) {
+    case 'osaka':
+      return {v4Hop: 41_400n, v3Hop: 74_400n, v2Hop: 0n, wrapHop: 20_000n};
+    case 'amsterdam':
+      return {v4Hop: 63_000n, v3Hop: 94_200n, v2Hop: 0n, wrapHop: 20_000n};
+  }
+};
+
+// Transaction gas per unit of quoter gas above the zero-crossing reference.
+export const V4_CROSSING_GAS_PER_QUOTER_GAS = (
+  regime: GasRegime
+): {numerator: bigint; denominator: bigint} => {
+  switch (regime) {
+    case 'osaka':
+      return {numerator: 106n, denominator: 100n};
+    case 'amsterdam':
+      return {numerator: 108n, denominator: 100n};
+  }
+};
+
+// Chains whose zero-crossing quoter references above were measured. The
+// references depend on the chain's quoter deployment and gas schedule, so
+// the V4 crossing term (v4CrossingGas.ts) is 0 on every other chain.
+export const V4_CROSSING_TERM_CHAINS: ReadonlySet<ChainId> = new Set([
+  ChainId.MAINNET,
+]);
+
 export const V2_BASE_SWAP_COST = (regime: GasRegime): BigNumber => {
   switch (regime) {
     case 'osaka':
