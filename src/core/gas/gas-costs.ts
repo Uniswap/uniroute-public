@@ -52,11 +52,13 @@ export function gasRegimeForChain(
 }
 
 // The four repricing EIPs were measured together, so they select one gas regime.
-// The Amsterdam values are fitted to Universal Router receipts on a Glamsterdam mainnet fork at
-// block 26,007,350 (recipient already holding the output token). V4 shares the
-// V3 constants, so hookless V4 (measured 155,000 to 207,000 single hop) is not
-// fitted separately. The base cost and the single hop overhead did not move
-// in the fit and are the same on both forks.
+// The Amsterdam values are fitted to Universal Router receipts on a Glamsterdam
+// mainnet fork at block 26,007,350 (patched anvil on revm 43.0.2, recipient
+// already holding the output token). V2_COST_PER_EXTRA_HOP comes from other
+// receipts, see its comment. V4 shares the V3 constants, so hookless V4
+// (measured 155,000 to 207,000 single hop) is not fitted separately. The base
+// cost and the single hop overhead did not move in the fit and are the same on
+// both forks.
 export const BASE_SWAP_COST = (id: ChainId, regime: GasRegime): BigNumber => {
   switch (regime) {
     case 'osaka':
@@ -266,9 +268,14 @@ export const V2_COST_PER_EXTRA_HOP = (regime: GasRegime): BigNumber => {
     case 'osaka':
       return BigNumber.from(50000);
     case 'amsterdam':
-      // No two hop V2 row was measured. This is the Osaka 50,000 scaled by
-      // the measured single hop ratio 178,000 / 135,000.
-      return BigNumber.from(66000);
+      // Two hop minus single hop V2 receipts with the same calldata encoder.
+      // Mainnet fork at block 26,128,135 (patched anvil, revm 43.0.3): 92,073,
+      // line4bees_gas 196,020 (v2_single_1) to 288,093 (v2_two_hop_1) in
+      // packages/services/guidestar-router/tests/fixtures/glamsterdam_replay.json.
+      // Osaka there is 49,297, which matches the 50,000 above. Sepolia block
+      // 11,973,282: 101,629, where reth, Geth, Nethermind and Erigon return the
+      // same gas as the patched anvil.
+      return BigNumber.from(92000);
   }
 };
 

@@ -126,7 +126,7 @@ describe('GasEstimators', () => {
         estimator: v2Estimator,
         route: new RouteBasic(Protocol.V2, [v2Pool1, v2Pool2]),
         ticks: [],
-        expected: 244_000n,
+        expected: 270_000n,
       },
       {
         name: 'V3 single hop without crossings',
@@ -169,7 +169,7 @@ describe('GasEstimators', () => {
         estimator: mixedEstimator,
         route: new RouteBasic(Protocol.MIXED, [v2Pool1, v2Pool2, v3Pool1]),
         ticks: [1],
-        expected: 426_000n,
+        expected: 452_000n,
       },
     ])(
       'pins $name to $expected gas',
