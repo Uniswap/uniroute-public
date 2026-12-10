@@ -1,15 +1,18 @@
-import {ChainFeatures} from '@uniswap/lib-chain-features';
+import {
+  ChainFeatures,
+  GAS_REPRICING_AMSTERDAM,
+} from '@uniswap/lib-chain-features';
 import {
   featuresAtFork,
   getForkLineage,
 } from '@uniswap/lib-sharedconfig/chainFeatures';
 import {ChainId} from '../../../../lib/config';
-import {AMSTERDAM_GAS_FEATURES, GasRegime} from '../../gas-costs';
+import {GasRegime} from '../../gas-costs';
 
 const lineage = getForkLineage('ethereum');
 if (lineage === undefined) throw new Error('Missing Ethereum lineage');
 export const osakaFeatures = [...featuresAtFork(lineage, 'osaka')];
-export const amsterdamFeatures = [...osakaFeatures, ...AMSTERDAM_GAS_FEATURES];
+export const amsterdamFeatures = [...osakaFeatures, ...GAS_REPRICING_AMSTERDAM];
 
 export function forcedChainFeatures(regime: GasRegime): ChainFeatures {
   return new ChainFeatures({

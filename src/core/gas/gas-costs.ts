@@ -1,5 +1,9 @@
 import brotli from 'brotli';
-import {ChainFeature, IChainFeatures} from '@uniswap/lib-chain-features';
+import {
+  GasRegime,
+  gasRegime,
+  IChainFeatures,
+} from '@uniswap/lib-chain-features';
 import {estimateL1Gas, estimateL1GasCost} from '@eth-optimism/sdk';
 import {BigNumber} from '@ethersproject/bignumber';
 import {Currency, Percent, TradeType} from '@uniswap/sdk-core';
@@ -33,22 +37,19 @@ import {UniversalRouterVersion} from '@uniswap/universal-router-sdk';
 // Cost for crossing an uninitialized tick.
 export const COST_PER_UNINIT_TICK = BigNumber.from(0);
 
-export type GasRegime = 'osaka' | 'amsterdam';
+export type {GasRegime};
 
-export const AMSTERDAM_GAS_FEATURES: readonly ChainFeature[] = [
-  'EIP_8037',
-  'EIP_8038',
-  'EIP_2780',
-  'EIP_7976',
-];
-
+// A chain outside the shared feature table throws UnknownChainError to the
+// caller instead of using the Osaka constants.
 export function gasRegimeForChain(
   chainId: ChainId,
   chainFeatures: IChainFeatures
 ): GasRegime {
-  return chainFeatures.hasAll(chainId, AMSTERDAM_GAS_FEATURES)
-    ? 'amsterdam'
-    : 'osaka';
+  return gasRegime(chainFeatures, chainId, {
+    onUnknownChain: error => {
+      throw error;
+    },
+  });
 }
 
 // The four repricing EIPs were measured together, so they select one gas regime.
