@@ -15,9 +15,8 @@ import {IChainRepository} from '../stores/chain/IChainRepository';
 import {ITokenProvider} from '../stores/token/provider/TokenProvider';
 import {Context} from '@uniswap/lib-uni/context';
 import {
-  EIP_170_MAX_CODE_BYTES,
   IChainFeatures,
-  maxContractCodeBytes,
+  maxContractCodeBytesOrDefault,
 } from '@uniswap/lib-chain-features';
 
 const MAX_STATE_OVERRIDES = 16;
@@ -486,16 +485,13 @@ export class QuoteRequestValidator {
     return undefined;
   }
 
+  // Keeps a 400 instead of a 500 for an unknown chain.
   private maxCodeOverrideBytes(chainId: number, ctx: Context): number {
-    try {
-      return maxContractCodeBytes(this.chainFeatures, chainId);
-    } catch (err) {
-      // Keeps a 400 instead of a 500 for an unknown chain.
+    return maxContractCodeBytesOrDefault(this.chainFeatures, chainId, err => {
       ctx.logger.warn('Chain features lookup failed for codeOverride cap', {
         chainId,
         errorName: err instanceof Error ? err.name : 'unknown',
       });
-      return EIP_170_MAX_CODE_BYTES;
-    }
+    });
   }
 }
