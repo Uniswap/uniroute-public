@@ -81,6 +81,12 @@ import {Context as UniContext} from '@uniswap/lib-uni/context';
 import {EventLoopSlicer} from '../../lib/eventLoopSlicer';
 import {createErc4626RegistrySnapshot} from '../registry/Erc4626WrapperRegistry';
 import {FakeCanonicalPoolsConditionReader} from '../../../tests/test-utils/FakeCanonicalPoolsConditionReader';
+import {
+  createSendToUsdtV4Pools,
+  ETH_USDT_FEE_100_POOL_ID,
+  SEND,
+  USDT,
+} from '../../../tests/fixtures/v4NativeBasePools';
 
 describe('BasicTopPoolsSelector', () => {
   let chainRepository: IChainRepository;
@@ -907,6 +913,38 @@ describe('BasicTopPoolsSelector', () => {
       expect((result[0] as V4PoolInfo).hooks).toBe(
         '0x1234567890123456789012345678901234567890'
       );
+    });
+
+    describe('native base-token pools', () => {
+      const ETH_USDT_FEE_90000_POOL_ID =
+        '0x727aeec5b86306d701bf6713433b52b72036a706fa9ec85669aa227a868540e6';
+      const ETH_USDT_FEE_60000_POOL_ID =
+        '0x4b416dfe2e393b028bdb3faa7160e178938d7279ed8fb5919bb1eb8a1203d380';
+
+      it('selects the native ETH/USDT fee 100 pool for a SEND -> USDT request', async () => {
+        const result = await selector.filterPools(
+          createSendToUsdtV4Pools(),
+          ChainId.MAINNET,
+          new Address(SEND),
+          new Address(USDT),
+          Protocol.V4,
+          undefined,
+          EMPTY_NAMESPACE_CONTEXT,
+          ctx,
+          {shouldUseCache: true}
+        );
+        const resultIds = result.map(pool => pool.id);
+
+        // The earlier stages take ETH/USDT fee 3000, 500 and 20000. The
+        // native allotment appends the next three by TVL after them.
+        expect(resultIds.slice(-3)).toEqual([
+          ETH_USDT_FEE_100_POOL_ID,
+          ETH_USDT_FEE_90000_POOL_ID,
+          ETH_USDT_FEE_60000_POOL_ID,
+        ]);
+        expect(resultIds.slice(0, -3)).not.toContain(ETH_USDT_FEE_100_POOL_ID);
+        expect(new Set(resultIds).size).toBe(resultIds.length);
+      });
     });
 
     describe('agg hook exclusion', () => {
@@ -2144,6 +2182,59 @@ describe('BasicTopPoolsSelector', () => {
     });
   });
 
+  describe('getTopNativeBaseTokenPools', () => {
+    const nativeUsdtPoolIdsByTvl = createSendToUsdtV4Pools()
+      .filter(
+        pool => pool.token0.id === ADDRESS_ZERO && pool.token1.id === USDT
+      )
+      .sort((a, b) => b.tvlUSD - a.tvlUSD)
+      .map(pool => pool.id);
+
+    const select = (selectedPoolIds: Set<string>, tokenAddress: string) =>
+      BasicTopPoolsSelector.getTopNativeBaseTokenPools(
+        selectedPoolIds,
+        ChainId.MAINNET,
+        tokenAddress,
+        buildTokenPoolIndex(createSendToUsdtV4Pools()),
+        poolSelectionConfig
+      );
+
+    it('picks the top topNWithBaseTokenEach native pools of the token by TVL', () => {
+      const selectedPoolIds = new Set<string>();
+
+      const result = select(selectedPoolIds, USDT);
+
+      expect(result.map(pool => pool.id)).toEqual(
+        nativeUsdtPoolIdsByTvl.slice(
+          0,
+          poolSelectionConfig[ChainId.MAINNET].topNWithBaseTokenEach
+        )
+      );
+      expect([...selectedPoolIds]).toEqual(result.map(pool => pool.id));
+    });
+
+    it('skips pools an earlier stage selected', () => {
+      const selectedPoolIds = new Set(nativeUsdtPoolIdsByTvl.slice(0, 3));
+
+      const result = select(selectedPoolIds, USDT.toUpperCase());
+
+      expect(result.map(pool => pool.id)).toEqual(
+        nativeUsdtPoolIdsByTvl.slice(3, 6)
+      );
+    });
+
+    it('returns nothing for the native currency itself', () => {
+      expect(select(new Set<string>(), ADDRESS_ZERO)).toEqual([]);
+    });
+
+    it('returns nothing for a token without native pools', () => {
+      // syrupUSDT trades only against USDT in the fixture.
+      expect(
+        select(new Set<string>(), '0x356b8d89c1e1239cbbb9de4815c39a1474d5ba7d')
+      ).toEqual([]);
+    });
+  });
+
   describe('getTopPoolForTokens', () => {
     it('should return top pool for two tokens', () => {
       const pool = {
@@ -3295,15 +3386,16 @@ describe('AggHooksTopPoolsSelector', () => {
 // poolSelectionConfig limit or add a fee tier, expect these to fail and update
 // both the formula and these pinned values together.
 describe('getMaxFilteredPoolCount', () => {
-  it('returns 92 for defaultPoolSelectionConfig', () => {
+  it('returns 98 for defaultPoolSelectionConfig', () => {
     // 24 (max(topNDirectPairs=2, MAX_MANUAL_DIRECT_PAIRS_FALLBACK=24))
     // + 10 (2 × topNOneHopPairs=5)
     // + 40 (10 intermediaries × (topNSecondHopPairs=2 + WETH + ETH))
     // + 2  (topNPairs)
     // + 12 (2 × topNWithBaseToken=6)
     // + 4  (top WETH/ETH × {tokenIn, tokenOut})
-    // = 92
-    expect(getMaxFilteredPoolCount(defaultPoolSelectionConfig)).toBe(92);
+    // + 6  (2 × topNWithBaseTokenEach=3 native base-token pools)
+    // = 98
+    expect(getMaxFilteredPoolCount(defaultPoolSelectionConfig)).toBe(98);
   });
 
   it('MAX_MANUAL_DIRECT_PAIRS_FALLBACK matches the V4 grid + registry caps', () => {

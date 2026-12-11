@@ -318,7 +318,8 @@ export function getMaxFilteredPoolCount(config: IPoolSelectionConfig): number {
     intermediaryTokens * secondHopPerIntermediary + // second-hop per intermediary
     config.topNPairs + // global top-N
     2 * config.topNWithBaseToken + // base-token pools for tokenIn + tokenOut
-    4 // top WETH/ETH pool × {tokenIn, tokenOut}
+    4 + // top WETH/ETH pool × {tokenIn, tokenOut}
+    2 * config.topNWithBaseTokenEach // native base-token pools for tokenIn + tokenOut
   );
 }
 
@@ -650,6 +651,25 @@ export class BasicTopPoolsSelector
       tokenPoolIndex
     );
 
+    // 10. Native-currency pools for tokenIn and tokenOut, the base-token
+    // allotment that step 7 cannot give them
+    const nativeBaseTokenPoolsTokenIn =
+      BasicTopPoolsSelector.getTopNativeBaseTokenPools(
+        selectedPoolIds,
+        chainId,
+        tokenIn.address,
+        tokenPoolIndex,
+        this.poolSelectionConfig
+      );
+    const nativeBaseTokenPoolsTokenOut =
+      BasicTopPoolsSelector.getTopNativeBaseTokenPools(
+        selectedPoolIds,
+        chainId,
+        tokenOut.address,
+        tokenPoolIndex,
+        this.poolSelectionConfig
+      );
+
     let allPools = [
       ...directPairs,
       ...tokenInOnlyPairs,
@@ -662,6 +682,8 @@ export class BasicTopPoolsSelector
       ...topWethPoolTokenOut,
       ...topEthPoolTokenIn,
       ...topEthPoolTokenOut,
+      ...nativeBaseTokenPoolsTokenIn,
+      ...nativeBaseTokenPoolsTokenOut,
     ];
 
     // Manually append V4 pools bearing experiment hook addresses so the
@@ -757,7 +779,7 @@ export class BasicTopPoolsSelector
       ]);
     }
 
-    // 10. Finally, manually add some direct pairs pools if not already discovered/selected.
+    // 11. Finally, manually add some direct pairs pools if not already discovered/selected.
     // This is to handle the case where a direct pool exists but is not in the pool snapshot.
     // Only add the direct pairs if we have at least one pool from the snapshot to allow static provider fallback to kick in.
     // Ensures that new pools can be swapped on immediately, and that if a pool was filtered out of the
@@ -790,6 +812,8 @@ export class BasicTopPoolsSelector
       topWethPoolTokenOut,
       topEthPoolTokenIn,
       topEthPoolTokenOut,
+      nativeBaseTokenPoolsTokenIn,
+      nativeBaseTokenPoolsTokenOut,
       intermediaryTokenIds,
     });
 
@@ -1530,6 +1554,35 @@ export class BasicTopPoolsSelector
     return allBaseTokenPools
       .sort((a, b) => getPoolTVL(b) - getPoolTVL(a))
       .slice(0, poolSelectionConfig[chainId].topNWithBaseToken);
+  }
+
+  /**
+   * The top `topNWithBaseTokenEach` pools that pair `tokenAddress` with the
+   * chain's native currency. V4 keys native pools by ADDRESS_ZERO, not by the
+   * wrapped native token in BASE_TOKENS_PER_CHAIN, so getTopBaseTokenPools
+   * never sees them. This allotment is additive: it is not part of the
+   * `topNWithBaseToken` aggregate cap. Universes without native pools (V2,
+   * V3) get nothing from it.
+   */
+  public static getTopNativeBaseTokenPools(
+    selectedPoolIds: Set<string>,
+    chainId: ChainId,
+    tokenAddress: string,
+    tokenPoolIndex: TokenPoolIndex,
+    poolSelectionConfig: Record<ChainId, IPoolSelectionConfig>
+  ): UniPoolInfo[] {
+    const nativeAddress = ADDRESS_ZERO.toLowerCase();
+    const targetAddress = tokenAddress.toLowerCase();
+    if (targetAddress === nativeAddress) {
+      return [];
+    }
+    return BasicTopPoolsSelector.filterAndAddPools(
+      tokenPoolIndex.tokenToPools.get(targetAddress) || [],
+      pool => BasicTopPoolsSelector.poolContainsToken(pool, nativeAddress),
+      poolSelectionConfig[chainId].topNWithBaseTokenEach,
+      selectedPoolIds,
+      chainId
+    );
   }
 
   public static getTopPoolForTokens(
