@@ -1550,10 +1550,18 @@ export class BasicTopPoolsSelector
       allBaseTokenPools.push(...selectedPools);
     }
 
-    // Sort all base token pools by TVL and take the top topNWithBaseToken
-    return allBaseTokenPools
-      .sort((a, b) => getPoolTVL(b) - getPoolTVL(a))
-      .slice(0, poolSelectionConfig[chainId].topNWithBaseToken);
+    // Sort all base token pools by TVL and take the top topNWithBaseToken.
+    // The per-base-token calls above marked every pool they returned as
+    // selected. Release the pools this cap cuts so that later stages can
+    // still pick them.
+    const rankedBaseTokenPools = allBaseTokenPools.sort(
+      (a, b) => getPoolTVL(b) - getPoolTVL(a)
+    );
+    const limit = poolSelectionConfig[chainId].topNWithBaseToken;
+    for (const cutPool of rankedBaseTokenPools.slice(limit)) {
+      selectedPoolIds.delete(cutPool.id.toLowerCase());
+    }
+    return rankedBaseTokenPools.slice(0, limit);
   }
 
   /**

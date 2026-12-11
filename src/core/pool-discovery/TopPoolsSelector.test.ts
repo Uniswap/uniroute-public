@@ -67,6 +67,12 @@ import {
   CanonicalPools,
   CanonicalPoolsCondition,
 } from '../../lib/CanonicalPools';
+import {
+  createUsdtV3Pools,
+  USDT,
+  WETH_USDT_FEE_100_POOL_ID,
+  WETH_USDT_FEE_3000_POOL_ID,
+} from '../../../tests/fixtures/v3UsdtBaseTokenPools';
 import {V4Pool} from '../../models/pool/V4Pool';
 import {FeatureGatedTokensFetcher} from '../../stores/compliance/FeatureGatedTokensFetcher';
 import {S3FeatureGatedTokensFetcher} from '../../stores/compliance/S3FeatureGatedTokensFetcher';
@@ -2162,6 +2168,52 @@ describe('BasicTopPoolsSelector', () => {
       expect(result[0].id).toBe('pool2'); // Highest TVL
       expect(result[1].id).toBe('pool3'); // Second highest TVL
       expect(result[2].id).toBe('pool1'); // Third highest TVL
+    });
+
+    describe('pools cut by the topNWithBaseToken cap', () => {
+      // An earlier stage of a real request takes the largest WETH/USDT pool.
+      const selectAfterEarlierStage = () => {
+        const selectedPoolIds = new Set([WETH_USDT_FEE_3000_POOL_ID]);
+        const tokenPoolIndex = buildTokenPoolIndex(createUsdtV3Pools());
+        const basePools = BasicTopPoolsSelector.getTopBaseTokenPools(
+          selectedPoolIds,
+          ChainId.MAINNET,
+          USDT,
+          tokenPoolIndex,
+          poolSelectionConfig
+        );
+        return {selectedPoolIds, tokenPoolIndex, basePools};
+      };
+
+      it('marks only the pools it returns as selected', () => {
+        const {selectedPoolIds, basePools} = selectAfterEarlierStage();
+
+        expect(basePools).toHaveLength(
+          poolSelectionConfig[ChainId.MAINNET].topNWithBaseToken
+        );
+        expect([...selectedPoolIds].sort()).toEqual(
+          [WETH_USDT_FEE_3000_POOL_ID, ...basePools.map(pool => pool.id)].sort()
+        );
+      });
+
+      it('leaves a cut pool for the top WETH pool stage', () => {
+        const {selectedPoolIds, tokenPoolIndex, basePools} =
+          selectAfterEarlierStage();
+
+        // WETH/USDT fee 100 ($3.8M) ranks below the six pools the cap keeps.
+        expect(basePools.map(pool => pool.id)).not.toContain(
+          WETH_USDT_FEE_100_POOL_ID
+        );
+        const topWethPool = BasicTopPoolsSelector.getTopPoolForTokens(
+          selectedPoolIds,
+          WRAPPED_NATIVE_CURRENCY[ChainId.MAINNET].address,
+          USDT,
+          tokenPoolIndex
+        );
+        expect(topWethPool.map(pool => pool.id)).toEqual([
+          WETH_USDT_FEE_100_POOL_ID,
+        ]);
+      });
     });
 
     it('should handle empty base tokens list', () => {
