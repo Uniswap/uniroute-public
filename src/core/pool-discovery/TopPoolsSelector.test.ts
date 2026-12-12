@@ -91,7 +91,6 @@ import {
   createSendToUsdtV4Pools,
   ETH_USDT_FEE_100_POOL_ID,
   SEND,
-  USDT,
 } from '../../../tests/fixtures/v4NativeBasePools';
 
 describe('BasicTopPoolsSelector', () => {
