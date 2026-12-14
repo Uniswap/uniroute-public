@@ -678,12 +678,11 @@ export const PROPAMM_AGGREGATOR_ON_BASE =
 // Aero Slipstream aggregator
 export const AERO_SLIPSTREAM_AGGREGATOR_ON_OPTIMISM =
   '0xdcb0c5ed62e12e5a39acbf710fdf6dcd75ec2888';
-export const AERO_SLIPSTREAM_AGGREGATOR_ON_BASE =
-  '0xa83a79b6f22868f440d33a011c21bd5e0c2f2888';
-export const AERO_SLIPSTREAM_AGGREGATOR_V2_ON_BASE =
-  '0x146745d9bb065a93a5428def98da247e942d2888';
-export const AERO_SLIPSTREAM_AGGREGATOR_V3_ON_BASE =
-  '0x3d6389e9f02afe379763b83ab619585c83582888';
+// Uniswap's Aero V3 SlipstreamAggregator (v1.0, no author fee), wired to the
+// Aero V3 CLFactory 0x9CB220581b91b0C83223012FE69688b92aD07a76. Also listed in
+// GuideStar as aeroSlipstreamV3.
+export const AERO_V3_SLIPSTREAM_AGGREGATOR_ON_BASE =
+  '0xa17be220bfb2325482b32e5c6e3d7cf2b7702888';
 export const AERO_SLIPSTREAM_AGGREGATOR_ON_ARC =
   '0x0bf6bd200bb39df2d85578d1725e3f40d6682888';
 export const AERO_SLIPSTREAM_ELYSIUM_AGGREGATOR_ON_ELYSIUM =
@@ -1071,16 +1070,9 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
           0x52c63247e1f47db19d5ce0460030c497f067ca4cebf71ba98eeadabe20bace00n,
       },
     },
-    [AERO_SLIPSTREAM_AGGREGATOR_ON_BASE]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-    },
-    [AERO_SLIPSTREAM_AGGREGATOR_V2_ON_BASE]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-    },
-    // Simulated swaps through the tokenized-equity pools used 455k-682k gas.
-    [AERO_SLIPSTREAM_AGGREGATOR_V3_ON_BASE]: {
+    // Same Aero V3 CLPools as the third-party AeroSlipstreamAggregator entries
+    // this replaced (simulated 455k-682k gas on the tokenized-equity pools).
+    [AERO_V3_SLIPSTREAM_AGGREGATOR_ON_BASE]: {
       gasOverheadPerHop: 700_000n,
       sqrtPriceFromQuoter: true,
     },
@@ -3066,9 +3058,7 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     POOL_AGL_HOOK,
     MEMESTOCK_HOOK_ON_BASE,
     BANKR_INDEX_HOOK_ON_BASE,
-    AERO_SLIPSTREAM_AGGREGATOR_ON_BASE,
-    AERO_SLIPSTREAM_AGGREGATOR_V2_ON_BASE,
-    AERO_SLIPSTREAM_AGGREGATOR_V3_ON_BASE,
+    AERO_V3_SLIPSTREAM_AGGREGATOR_ON_BASE,
     FLUID_DEX_T1_AGGREGATOR_ON_BASE,
     BANKR_LAUNCH_HOOK,
     FEE_HOOK_ON_BASE,
