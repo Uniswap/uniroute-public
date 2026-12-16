@@ -1,6 +1,12 @@
 import {JsonRpcProvider, StaticJsonRpcProvider} from '@ethersproject/providers';
+import {_fetchData} from '@ethersproject/web';
 import {constants} from 'ethers';
 import {LRUCache} from 'lru-cache';
+import {
+  constants as zlibConstants,
+  zstdCompressSync,
+  zstdDecompressSync,
+} from 'node:zlib';
 import {ChainId} from '../../../lib/config';
 import {findJsonRpcError} from './simulationErrorBreakDown';
 
@@ -55,15 +61,168 @@ export function pinnedBlockOf(
 }
 
 /**
+ * Bodies under this go out plain. unirpc-go compresses no response smaller
+ * either (its MinCompressBytes): below it the frame and the encode cost
+ * outweigh the bytes saved, and most single calls are a few hundred bytes.
+ */
+export const MIN_ZSTD_REQUEST_BYTES = 1024;
+
+// Level 1: on eth_call bodies (multicall calldata, bytecode state overrides)
+// it compresses about as well as the default level 3 for under half the CPU.
+const ZSTD_OPTIONS = {params: {[zlibConstants.ZSTD_c_compressionLevel]: 1}};
+
+const JSON_CONTENT_TYPE = 'application/json';
+const ZSTD_CONTENT_ENCODING = 'zstd';
+
+/**
+ * A StaticJsonRpcProvider for unirpc-go that compresses both directions with
+ * zstd. A request body of MIN_ZSTD_REQUEST_BYTES or more goes out
+ * `Content-Encoding: zstd`; a smaller one, or one zstd would not shrink, goes
+ * out plain. Every request sends `Accept-Encoding: zstd`, so unirpc-go answers
+ * a large success body zstd-encoded while its responseCompressionEnabled
+ * switch is on.
+ *
+ * ethers' fetchJson only sends the JSON text it is given and decodes only
+ * gzip, so every call goes through `_fetchData`, the transport under
+ * fetchJson: retries, timeouts and HTTP error handling are ethers' own. Its
+ * errors render a body that is not UTF-8 as hex, so `withPlainBodies` puts the
+ * JSON text back before the error leaves.
+ */
+export class ZstdJsonRpcProvider extends StaticJsonRpcProvider {
+  override send(method: string, params: Array<unknown>): Promise<unknown> {
+    const body = Buffer.from(
+      JSON.stringify({method, params, id: this._nextId++, jsonrpc: '2.0'})
+    );
+    const encoded =
+      body.length >= MIN_ZSTD_REQUEST_BYTES
+        ? zstdCompressSync(body, ZSTD_OPTIONS)
+        : body;
+    const zstdBody = encoded.length < body.length;
+    return _fetchData(
+      {
+        ...this.connection,
+        // With allowGzip ethers would replace Accept-Encoding with gzip
+        allowGzip: false,
+        headers: {
+          ...this.connection.headers,
+          'content-type': JSON_CONTENT_TYPE,
+          'accept-encoding': ZSTD_CONTENT_ENCODING,
+          ...(zstdBody ? {'content-encoding': ZSTD_CONTENT_ENCODING} : {}),
+        },
+      },
+      zstdBody ? encoded : body,
+      jsonRpcResult
+    ).catch((error: unknown) => {
+      throw withPlainBodies(error, zstdBody ? body : undefined);
+    });
+  }
+}
+
+// The first bytes of a zstd frame (magic number 0xFD2FB528, little-endian), as
+// ethers' hexlify renders them
+const ZSTD_FRAME_HEX_PREFIX = '0x28b52ffd';
+
+/**
+ * ethers' `bodyify` renders a body that is not valid UTF-8 as hex, and a zstd
+ * frame never is, so an error from a compressed exchange carries its
+ * `requestBody` and `body` as hex, in its fields and in its message. This puts
+ * the JSON text back in both, so the error, and every log of it, reads as the
+ * one stock ethers gives for a plain exchange. `requestBody` is the plain
+ * request, given only when the request went out compressed.
+ */
+function withPlainBodies(
+  error: unknown,
+  requestBody: Buffer | undefined
+): unknown {
+  if (!(error instanceof Error)) {
+    return error;
+  }
+  const plainBodies: Array<[field: string, text: string]> = [];
+  if (requestBody !== undefined && 'requestBody' in error) {
+    plainBodies.push(['requestBody', requestBody.toString('utf8')]);
+  }
+  if ('body' in error && typeof error.body === 'string') {
+    const text = zstdHexToText(error.body);
+    if (text !== undefined) {
+      plainBodies.push(['body', text]);
+    }
+  }
+  for (const [field, text] of plainBodies) {
+    // ethers' makeError writes each field into the message as
+    // `field=JSON.stringify(value)`
+    const rendered = `${field}=${JSON.stringify(Reflect.get(error, field))}`;
+    error.message = error.message.replace(
+      rendered,
+      () => `${field}=${JSON.stringify(text)}`
+    );
+    Reflect.set(error, field, text);
+  }
+  return error;
+}
+
+/** The text of a hex-rendered zstd frame, or undefined when it is not one */
+function zstdHexToText(hex: string): string | undefined {
+  if (!hex.startsWith(ZSTD_FRAME_HEX_PREFIX)) {
+    return undefined;
+  }
+  try {
+    return zstdDecompressSync(Buffer.from(hex.slice(2), 'hex')).toString(
+      'utf8'
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The response body decoded, then fetchJson's JSON parse and JsonRpcProvider's
+ * result extraction. A JSON-RPC error answer throws an Error carrying its
+ * code and data, which `_fetchData` wraps as `error.error` exactly as
+ * fetchJson does, so findJsonRpcError and the revert decoding see the error
+ * ethers gives.
+ */
+function jsonRpcResult(
+  value: Uint8Array | null,
+  response: {headers: Record<string, string>}
+): unknown {
+  const decoded =
+    value !== null &&
+    response.headers['content-encoding'] === ZSTD_CONTENT_ENCODING
+      ? zstdDecompressSync(value)
+      : value;
+  const payload: unknown =
+    decoded === null ? null : JSON.parse(Buffer.from(decoded).toString('utf8'));
+  if (typeof payload !== 'object' || payload === null) {
+    throw new Error('JSON-RPC response is not an object');
+  }
+  if ('error' in payload && payload.error) {
+    const answer: unknown = payload.error;
+    const fields =
+      typeof answer === 'object' && answer !== null
+        ? {
+            message: 'message' in answer ? answer.message : undefined,
+            code: 'code' in answer ? answer.code : undefined,
+            data: 'data' in answer ? answer.data : undefined,
+          }
+        : {message: undefined, code: undefined, data: undefined};
+    throw Object.assign(new Error(String(fields.message)), {
+      code: fields.code,
+      data: fields.data,
+    });
+  }
+  return 'result' in payload ? payload.result : undefined;
+}
+
+/**
  * Sends `X-Min-Block-Number` with every call pinned to a block number. ethers
  * freezes a provider's connection, so a pinned call is sent through a provider
  * built for its block with the header added; every other call goes out as
  * before.
  */
-export class MinBlockFloorJsonRpcProvider extends StaticJsonRpcProvider {
-  private readonly floorProviders = new LRUCache<string, StaticJsonRpcProvider>(
-    {max: FLOOR_PROVIDER_CACHE_SIZE}
-  );
+export class MinBlockFloorJsonRpcProvider extends ZstdJsonRpcProvider {
+  private readonly floorProviders = new LRUCache<string, ZstdJsonRpcProvider>({
+    max: FLOOR_PROVIDER_CACHE_SIZE,
+  });
 
   constructor(
     connection: ProviderConnection,
@@ -79,12 +238,12 @@ export class MinBlockFloorJsonRpcProvider extends StaticJsonRpcProvider {
       : this.floorProvider(pinnedBlock).send(method, params);
   }
 
-  private floorProvider(pinnedBlock: string): StaticJsonRpcProvider {
+  private floorProvider(pinnedBlock: string): ZstdJsonRpcProvider {
     const cached = this.floorProviders.get(pinnedBlock);
     if (cached !== undefined) {
       return cached;
     }
-    const provider = new StaticJsonRpcProvider(
+    const provider = new ZstdJsonRpcProvider(
       {
         ...this.connection,
         headers: {
@@ -156,7 +315,8 @@ export function withBalanceOverride(
   chainId: ChainId,
   asset: string
 ): JsonRpcProvider {
-  // Keeps the block floor the injected provider sends on pinned calls
+  // Keeps the block floor the injected provider sends on pinned calls, and
+  // zstd both ways
   return new MinBlockFloorJsonRpcProvider(
     {
       ...provider.connection,
