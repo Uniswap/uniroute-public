@@ -188,6 +188,7 @@ import {
   MAX_HOOK_MIN_SWAP_GAS_LIMIT,
   getProtocolForAggHookAddress,
   isZlcaHookSettleBeforeSwap,
+  isZlcaHookSettleBeforeSwapForTrade,
 } from '../lib/poolCaching/util/hooksAddressesAllowlist';
 import {RedisCache} from '@uniswap/lib-cache/redis';
 import {simulationFailedGasUse} from './simulator/routing-api-port/gasLimit';
@@ -2689,6 +2690,8 @@ export class UniRouteBL implements IUniRoutedBL {
     }
     // universal-router-sdk only encodes settle-before-swap hooks for
     // EXACT_INPUT, so these routes cannot get calldata for EXACT_OUT.
+    // `settleBeforeSwapExactIn` hooks are kept: their exact-out calldata is
+    // the ordinary SWAP then SETTLE.
     const exactOutRoutes = filteredRoutes.filter(
       route => !routeUsesSettleBeforeSwapHook(route, chain.chainId)
     );
@@ -4658,7 +4661,11 @@ export class UniRouteBL implements IUniRoutedBL {
             sqrtPriceX96: v4Pool.sqrtPriceX96.toString(),
             sqrtRatioX96: v4Pool.sqrtPriceX96.toString(),
             hooks: v4Pool.hooks,
-            ...(isZlcaHookSettleBeforeSwap(chain.chainId, v4Pool.hooks) && {
+            ...(isZlcaHookSettleBeforeSwapForTrade(
+              chain.chainId,
+              v4Pool.hooks,
+              tradeType === TradeType.ExactIn
+            ) && {
               settleBeforeSwap: true,
             }),
           };

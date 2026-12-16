@@ -20,9 +20,13 @@ import {
   HOOKS_ADDRESSES_ALLOWLIST,
   isZlcaHookPricedFromQuoter,
   isZlcaHookSettleBeforeSwap,
+  isZlcaHookSettleBeforeSwapForTrade,
+  LITEPSM_AGGREGATOR_HOOK_DAI_ON_MAINNET,
   LITEPSM_AGGREGATOR_HOOK_USDS_ON_MAINNET,
   NATIVE_USDC_CONVERTER_HOOK_ON_ARC,
   SLIPSTREAM_AGG_HOOK_ON_BASE,
+  USDD_PSM_HOOK_ON_BNB,
+  USDD_PSM_HOOK_ON_MAINNET,
   WETH_HOOKS_ADDRESS_ON_ARBITRUM,
   WETH_HOOKS_ADDRESS_ON_BASE,
   WETH_HOOKS_ADDRESS_ON_MAINNET,
@@ -321,7 +325,7 @@ describe('TVL-bypass registries stay consistent with HOOKS_ADDRESSES_ALLOWLIST',
     // needs are asserted separately below).
     for (const [chainIdStr, hooks] of Object.entries(ZLCA_HOOKS_PER_CHAIN)) {
       const chainId = Number(chainIdStr);
-      const flagged = getSettleBeforeSwapHooks(chainId);
+      const flagged = getSettleBeforeSwapHooks(chainId, false);
       for (const [hook, config] of Object.entries(hooks)) {
         const settle = config.settleBeforeSwap === true;
         expect(isZlcaHookSettleBeforeSwap(chainId, hook)).toBe(settle);
@@ -332,14 +336,92 @@ describe('TVL-bypass registries stay consistent with HOOKS_ADDRESSES_ALLOWLIST',
 
   it('gives each settle-before-swap hook the balance slots of its own two currencies', () => {
     for (const {hook, underlying, wrapper} of XSTOCK_WRAP_HOOKS_ON_MONAD) {
-      expect(getZlcaPoolManagerBalanceSlots(ChainId.MONAD, hook)).toEqual({
-        [underlying]: 263n,
-        [wrapper]: 101n,
-      });
+      expect(getZlcaPoolManagerBalanceSlots(ChainId.MONAD, hook, true)).toEqual(
+        {
+          [underlying]: 263n,
+          [wrapper]: 101n,
+        }
+      );
     }
     // Each settle-before-swap hook needs slots, or its quotes revert.
-    for (const hook of getSettleBeforeSwapHooks(ChainId.MONAD)) {
-      expect(getZlcaPoolManagerBalanceSlots(ChainId.MONAD, hook)).toBeDefined();
+    for (const hook of getSettleBeforeSwapHooks(ChainId.MONAD, false)) {
+      expect(
+        getZlcaPoolManagerBalanceSlots(ChainId.MONAD, hook, true)
+      ).toBeDefined();
+    }
+  });
+
+  it('settles USDD PSM and LitePSM DAI hook input before the swap on exact-in trades only', () => {
+    // The hook takes the input from the PoolManager in beforeSwap, so without
+    // settle-before-swap USDD->USDT exact-in is capped at the PoolManager's
+    // USDD balance. Exact-out keeps the ordinary encoding and real balance.
+    const cases = [
+      {
+        chainId: ChainId.MAINNET,
+        hook: USDD_PSM_HOOK_ON_MAINNET,
+        slots: {
+          '0x4f8e5de400de08b164e7421b3ee387f461becd1a': 2n,
+          '0xdac17f958d2ee523a2206206994597c13d831ec7': 2n,
+        },
+      },
+      {
+        chainId: ChainId.MAINNET,
+        hook: LITEPSM_AGGREGATOR_HOOK_DAI_ON_MAINNET,
+        slots: {
+          '0x6b175474e89094c44da98b954eedeac495271d0f': 2n,
+          '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': 9n,
+        },
+      },
+      {
+        chainId: ChainId.BNB,
+        hook: USDD_PSM_HOOK_ON_BNB,
+        slots: {
+          '0x45e51bc23d592eb2dba86da3985299f7895d66ba': 2n,
+          '0x55d398326f99059ff775485246999027b3197955': 1n,
+        },
+      },
+    ];
+    for (const {chainId, hook, slots} of cases) {
+      // Not dropped from exact-out routes.
+      expect(isZlcaHookSettleBeforeSwap(chainId, hook)).toBe(false);
+      expect(isZlcaHookSettleBeforeSwapForTrade(chainId, hook, true)).toBe(
+        true
+      );
+      expect(isZlcaHookSettleBeforeSwapForTrade(chainId, hook, false)).toBe(
+        false
+      );
+      expect(getSettleBeforeSwapHooks(chainId, true)).toContain(hook);
+      expect(getSettleBeforeSwapHooks(chainId, false)).not.toContain(hook);
+      expect(getZlcaPoolManagerBalanceSlots(chainId, hook, true)).toEqual(
+        slots
+      );
+      expect(
+        getZlcaPoolManagerBalanceSlots(chainId, hook, false)
+      ).toBeUndefined();
+    }
+  });
+
+  it('settles a settleBeforeSwap hook before the swap and funds its quotes on both trade types', () => {
+    const [{hook}] = XSTOCK_WRAP_HOOKS_ON_MONAD;
+    for (const exactIn of [true, false]) {
+      expect(
+        isZlcaHookSettleBeforeSwapForTrade(ChainId.MONAD, hook, exactIn)
+      ).toBe(true);
+      expect(getSettleBeforeSwapHooks(ChainId.MONAD, exactIn)).toContain(hook);
+      expect(
+        getZlcaPoolManagerBalanceSlots(ChainId.MONAD, hook, exactIn)
+      ).toBeDefined();
+    }
+  });
+
+  it('flags a hook either settleBeforeSwap or settleBeforeSwapExactIn, never both', () => {
+    for (const hooks of Object.values(ZLCA_HOOKS_PER_CHAIN)) {
+      for (const config of Object.values(hooks ?? {})) {
+        expect(
+          config.settleBeforeSwap === true &&
+            config.settleBeforeSwapExactIn === true
+        ).toBe(false);
+      }
     }
   });
 
@@ -358,7 +440,11 @@ describe('TVL-bypass registries stay consistent with HOOKS_ADDRESSES_ALLOWLIST',
       isZlcaHookSettleBeforeSwap(ChainId.MONAD, WETH_HOOKS_ADDRESS_ON_MONAD)
     ).toBe(false);
     expect(
-      getZlcaPoolManagerBalanceSlots(ChainId.MONAD, WETH_HOOKS_ADDRESS_ON_MONAD)
+      getZlcaPoolManagerBalanceSlots(
+        ChainId.MONAD,
+        WETH_HOOKS_ADDRESS_ON_MONAD,
+        true
+      )
     ).toBe(undefined);
   });
 

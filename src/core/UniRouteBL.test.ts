@@ -72,6 +72,7 @@ import {
   FEW_V2_SHELL_HOOK_ON_MAINNET_2,
   isZlcaHookSettleBeforeSwap,
   LOOPER_ORIGIN_ARM_HOOK_ON_MAINNET,
+  USDD_PSM_HOOK_ON_MAINNET,
 } from '../lib/poolCaching/util/hooksAddressesAllowlist';
 import {GasEstimateProvider} from './gas/estimator/GasEstimateProvider';
 import {NoGasEstimator} from './gas/estimator/IGasEstimator';
@@ -169,7 +170,11 @@ vi.mock(
       >();
     return {
       isZlcaHookSettleBeforeSwap: actual.isZlcaHookSettleBeforeSwap,
+      isZlcaHookSettleBeforeSwapForTrade:
+        actual.isZlcaHookSettleBeforeSwapForTrade,
       getSettleBeforeSwapHooks: actual.getSettleBeforeSwapHooks,
+      getZlcaPoolManagerBalanceSlots: actual.getZlcaPoolManagerBalanceSlots,
+      USDD_PSM_HOOK_ON_MAINNET: actual.USDD_PSM_HOOK_ON_MAINNET,
       LOOPER_ORIGIN_ARM_HOOK_ON_MAINNET:
         actual.LOOPER_ORIGIN_ARM_HOOK_ON_MAINNET,
       FEW_V2_SHELL_HOOK_ON_MAINNET_2: actual.FEW_V2_SHELL_HOOK_ON_MAINNET_2,
@@ -2987,6 +2992,80 @@ describe('UniRouteBL', () => {
         )
       ).toEqual([[[wrapHook, true]], [[ADDRESS_ZERO, undefined]]]);
     });
+
+    it.each([
+      {tradeType: 'EXACT_IN', settleBeforeSwap: true},
+      {tradeType: 'EXACT_OUT', settleBeforeSwap: undefined},
+    ])(
+      'flags a settleBeforeSwapExactIn (USDD PSM) pool only on exact-in ($tradeType)',
+      async ({tradeType, settleBeforeSwap}) => {
+        const usdd = new Address('0x4f8e5DE400DE08B164E7421B3EE387f461beCD1A');
+        const usdt = new Address('0xdAC17F958D2ee523a2206206994597C13D831ec7');
+        const usddRequest = create(QuoteRequestSchema, {
+          ...baseRequest,
+          tokenInAddress: usdd.address,
+          tokenOutAddress: usdt.address,
+          amount: '100000000000000000000000',
+          protocols: 'v4',
+          tradeType,
+        });
+        const usddPsmPool = new V4Pool(
+          usdd,
+          usdt,
+          0,
+          1,
+          USDD_PSM_HOOK_ON_MAINNET,
+          0n,
+          V4Pool.computePoolId(usdd, usdt, 0, 1, USDD_PSM_HOOK_ON_MAINNET),
+          BigInt('79228162514264337593543950336'),
+          0n
+        );
+        const quote = new QuoteSplit([
+          new QuoteBasic(
+            new RouteBasic(Protocol.V4, [usddPsmPool], 100),
+            BigInt('100000000000'),
+            undefined,
+            {
+              gasUse: BigInt('500000'),
+              gasPriceInWei: BigInt('30000000000'),
+              gasCostInWei: BigInt('15000000000000000'),
+              gasCostInEth: 0.015,
+            }
+          ),
+        ]);
+        const uniRouteBL = new UniRouteBL(
+          serviceConfig,
+          redisCache,
+          chainRepository,
+          poolDiscoverer,
+          freshPoolDetailsWrapper,
+          tokenHandler,
+          quoteFetcher,
+          quoteSelector,
+          routeQuoteAllocator,
+          gasEstimateProvider,
+          noGasConverter,
+          routeRepository,
+          cachedRoutesRepository,
+          noRouteCacheRepository,
+          new MockedQuoteStrategy(quote),
+          dummySimulator,
+          quoteRequestValidator,
+          tokenProvider,
+          mockedRpcProviderMap,
+          stateOverrideResolver,
+          osakaChainFeatures
+        );
+
+        const response = await uniRouteBL.quote(ctx, usddRequest);
+
+        expect(
+          response.route.map(route =>
+            route.pools.map(pool => [pool.hooks, pool.settleBeforeSwap])
+          )
+        ).toEqual([[[USDD_PSM_HOOK_ON_MAINNET, settleBeforeSwap]]]);
+      }
+    );
 
     it('should correctly format single route response', async () => {
       const request = create(QuoteRequestSchema, {
@@ -13528,6 +13607,21 @@ describe('UniRouteBL', () => {
         expect(
           run.seenRoutes[0].map(route => route.poolPathKey()).sort()
         ).toEqual([fewV2.poolPathKey(), plain.poolPathKey()].sort());
+        expect(run.metrics.has(droppedMetric)).toBe(false);
+      });
+
+      it('keeps a settleBeforeSwapExactIn (USDD PSM) route for EXACT_OUT and counts nothing', async () => {
+        const usddPsm = settleBeforeSwapRoute(USDD_PSM_HOOK_ON_MAINNET);
+        const plain = makeRoute(47);
+        const run = await runCase({
+          cached: [],
+          fresh: [usddPsm, plain],
+          tradeType: 'EXACT_OUT',
+        });
+        await run.quote();
+        expect(
+          run.seenRoutes[0].map(route => route.poolPathKey()).sort()
+        ).toEqual([usddPsm.poolPathKey(), plain.poolPathKey()].sort());
         expect(run.metrics.has(droppedMetric)).toBe(false);
       });
 

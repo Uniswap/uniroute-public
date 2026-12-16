@@ -832,9 +832,19 @@ export interface ZlcaHookConfig {
    * are flagged `settleBeforeSwap` in the quote response, and the calldata
    * UniRoute simulates and the Trading API sends is encoded SETTLE then
    * SWAP. Without it the swap reverts whenever the PoolManager holds less of
-   * the input token than the swap amount.
+   * the input token than the swap amount. The SDK encodes this for
+   * EXACT_INPUT only, so EXACT_OUTPUT routes through the hook are dropped.
    */
   settleBeforeSwap?: boolean;
+  /**
+   * `settleBeforeSwap` for EXACT_INPUT only. EXACT_OUTPUT routes through the
+   * hook are kept and encoded SWAP then SETTLE as for any hook, so they fill
+   * only up to the PoolManager's own balance of the input token, and their
+   * quotes get no `poolManagerBalanceSlots` funding to match. For hooks
+   * whose exact-out swaps work from that balance, where dropping them would
+   * lose routes.
+   */
+  settleBeforeSwapExactIn?: boolean;
   /**
    * Storage slot of each pool currency's `balanceOf` mapping, keyed by the
    * lowercased currency. A settle-before-swap hook takes the input out of the
@@ -942,6 +952,14 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
     [LITEPSM_AGGREGATOR_HOOK_DAI_ON_MAINNET]: {
       gasOverheadPerHop: 150_000n,
       amsterdamGasOverheadPerHop: 140_000n,
+      // Takes its input from the PoolManager in beforeSwap, so without this
+      // DAI->USDC was capped at the PoolManager's DAI (~351.8k at block
+      // 26,637,286) and USDC->DAI at its USDC (~34.4M).
+      settleBeforeSwapExactIn: true,
+      poolManagerBalanceSlots: {
+        '0x6b175474e89094c44da98b954eedeac495271d0f': 2n, // DAI
+        '0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48': 9n, // USDC
+      },
     },
     // Osaka need 385,127 (fresh 424,166). Amsterdam need 516,753 (fresh
     // 534,217). Block 26,579,189.
@@ -949,6 +967,16 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
       gasOverheadPerHop: 500_000n,
       amsterdamGasOverheadPerHop: 630_000n,
       sqrtPriceFromQuoter: true,
+      // The hook takes the swap input out of the PoolManager in beforeSwap.
+      // Without settle-before-swap, USDD->USDT only quoted and filled up to
+      // the PoolManager's own USDD balance (25,358 USDD at block 26,637,286).
+      // Exact-in only: exact-out keeps working from that balance (USDT->USDD
+      // at any size), where full settleBeforeSwap would drop it.
+      settleBeforeSwapExactIn: true,
+      poolManagerBalanceSlots: {
+        '0x4f8e5de400de08b164e7421b3ee387f461becd1a': 2n, // USDD
+        '0xdac17f958d2ee523a2206206994597c13d831ec7': 2n, // USDT
+      },
     },
     // Osaka need 2,041,530 (fresh 2,047,430), and the Osaka value is 1.47
     // times the need. Amsterdam need 4,481,162 (fresh 4,251,855). Swaps above
@@ -1311,6 +1339,13 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
     [USDD_PSM_HOOK_ON_BNB]: {
       gasOverheadPerHop: 500_000n,
       sqrtPriceFromQuoter: true,
+      // Same beforeSwap take as the mainnet hook; the BNB PoolManager held
+      // only 193 USDD (block 139,532,779), which capped USDD->USDT there.
+      settleBeforeSwapExactIn: true,
+      poolManagerBalanceSlots: {
+        '0x45e51bc23d592eb2dba86da3985299f7895d66ba': 2n, // USDD
+        '0x55d398326f99059ff775485246999027b3197955': 1n, // USDT
+      },
     },
     [PANCAKE_V3_AGGREGATOR_ON_BNB]: {
       gasOverheadPerHop: 500_000n,
@@ -1493,19 +1528,53 @@ export function isZlcaHookSettleBeforeSwap(
   return getDynamicZlcaHookFlags(chainId, hookLower)?.settleBeforeSwap === true;
 }
 
+/** Whether `hooks` on `chainId` is a static ZLCA hook flagged `settleBeforeSwapExactIn`. */
+function isZlcaHookSettleBeforeSwapExactInOnly(
+  chainId: number,
+  hooks: string
+): boolean {
+  return (
+    ZLCA_HOOKS_PER_CHAIN[chainId]?.[hooks.toLowerCase()]
+      ?.settleBeforeSwapExactIn === true
+  );
+}
+
 /**
- * The lowercased ZLCA hooks on `chainId` flagged `settleBeforeSwap`: the
- * static registry's, plus factory-discovered hooks not listed statically.
+ * Whether a trade through `hooks` on `chainId` settles the hook's input
+ * before the swap: always for `settleBeforeSwap`, and on exact-input trades
+ * for `settleBeforeSwapExactIn`.
  */
-export function getSettleBeforeSwapHooks(chainId: number): string[] {
+export function isZlcaHookSettleBeforeSwapForTrade(
+  chainId: number,
+  hooks: string,
+  exactIn: boolean
+): boolean {
+  return (
+    isZlcaHookSettleBeforeSwap(chainId, hooks) ||
+    (exactIn && isZlcaHookSettleBeforeSwapExactInOnly(chainId, hooks))
+  );
+}
+
+/**
+ * The lowercased ZLCA hooks on `chainId` whose input a trade settles before
+ * the swap: those flagged `settleBeforeSwap` (the static registry's, plus
+ * factory-discovered hooks not listed statically), and on an exact-input
+ * trade those flagged `settleBeforeSwapExactIn`.
+ */
+export function getSettleBeforeSwapHooks(
+  chainId: number,
+  exactIn: boolean
+): string[] {
   const staticConfigs = ZLCA_HOOKS_PER_CHAIN[chainId] ?? {};
-  const hooks = Object.entries(staticConfigs)
-    .filter(([, config]) => config.settleBeforeSwap === true)
-    .map(([hook]) => hook);
-  for (const hook of getDynamicSettleBeforeSwapHooks(chainId)) {
-    if (!(hook in staticConfigs)) hooks.push(hook);
-  }
-  return hooks;
+  const candidateHooks = [
+    ...Object.keys(staticConfigs),
+    ...getDynamicSettleBeforeSwapHooks(chainId).filter(
+      hook => !(hook in staticConfigs)
+    ),
+  ];
+  return candidateHooks.filter(hook =>
+    isZlcaHookSettleBeforeSwapForTrade(chainId, hook, exactIn)
+  );
 }
 
 /**
@@ -1513,12 +1582,18 @@ export function getSettleBeforeSwapHooks(chainId: number): string[] {
  * through the ZLCA hook `hooks` on `chainId` fund for the PoolManager. The
  * static registry wins; a factory-discovered hook falls back to the slots it
  * inherited from its admitted vault (so a wrap-direction quote through it can
- * fund the PoolManager rather than reverting).
+ * fund the PoolManager rather than reverting). With `exactIn` false, a
+ * `settleBeforeSwapExactIn` hook gets none: its exact-out swaps run from the
+ * PoolManager's real balance, so its quotes must too.
  */
 export function getZlcaPoolManagerBalanceSlots(
   chainId: number,
-  hooks: string
+  hooks: string,
+  exactIn: boolean
 ): Readonly<Record<string, bigint>> | undefined {
+  if (!exactIn && isZlcaHookSettleBeforeSwapExactInOnly(chainId, hooks)) {
+    return undefined;
+  }
   const hookLower = hooks.toLowerCase();
   const staticSlots =
     ZLCA_HOOKS_PER_CHAIN[chainId]?.[hookLower]?.poolManagerBalanceSlots;

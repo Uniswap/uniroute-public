@@ -153,8 +153,10 @@ describe('dynamic ZLCA hook flags', () => {
     ).toBe(true);
     expect(isZlcaHookPricedFromQuoter(ChainId.MONAD, WRAP_HOOK)).toBe(true);
     expect(isZlcaHookSettleBeforeSwap(ChainId.MONAD, PLAIN_HOOK)).toBe(false);
-    expect(getSettleBeforeSwapHooks(ChainId.MONAD)).toContain(WRAP_HOOK);
-    expect(getSettleBeforeSwapHooks(ChainId.MONAD)).not.toContain(PLAIN_HOOK);
+    expect(getSettleBeforeSwapHooks(ChainId.MONAD, false)).toContain(WRAP_HOOK);
+    expect(getSettleBeforeSwapHooks(ChainId.MONAD, false)).not.toContain(
+      PLAIN_HOOK
+    );
   });
 
   it('lets the static registry win over a factory hook flag', () => {
@@ -165,7 +167,9 @@ describe('dynamic ZLCA hook flags', () => {
       new Map([[staticHook, WRAP_FLAGS]])
     );
     expect(isZlcaHookSettleBeforeSwap(ChainId.MAINNET, staticHook)).toBe(false);
-    expect(getSettleBeforeSwapHooks(ChainId.MAINNET)).not.toContain(staticHook);
+    expect(getSettleBeforeSwapHooks(ChainId.MAINNET, false)).not.toContain(
+      staticHook
+    );
   });
 
   it('does not list a hook twice when it is both static and dynamic', () => {
@@ -176,7 +180,9 @@ describe('dynamic ZLCA hook flags', () => {
       new Map([[hook, WRAP_FLAGS]])
     );
     expect(
-      getSettleBeforeSwapHooks(ChainId.MAINNET).filter(entry => entry === hook)
+      getSettleBeforeSwapHooks(ChainId.MAINNET, false).filter(
+        entry => entry === hook
+      )
     ).toHaveLength(1);
   });
 });
@@ -199,7 +205,7 @@ describe('getZlcaPoolManagerBalanceSlots', () => {
 
   it('falls back to the dynamic store for a factory hook', () => {
     expect(
-      getZlcaPoolManagerBalanceSlots(ChainId.MONAD, WRAP_HOOK)
+      getZlcaPoolManagerBalanceSlots(ChainId.MONAD, WRAP_HOOK, true)
     ).toBeUndefined();
     setDynamicZlcaHooks(
       ChainId.MONAD,
@@ -215,7 +221,11 @@ describe('getZlcaPoolManagerBalanceSlots', () => {
       ])
     );
     expect(
-      getZlcaPoolManagerBalanceSlots(ChainId.MONAD, WRAP_HOOK.toUpperCase())
+      getZlcaPoolManagerBalanceSlots(
+        ChainId.MONAD,
+        WRAP_HOOK.toUpperCase(),
+        true
+      )
     ).toEqual({[ASSET]: 263n, [SHARE]: 101n});
   });
 
@@ -228,7 +238,7 @@ describe('getZlcaPoolManagerBalanceSlots', () => {
         [hook, {...WRAP_FLAGS, poolManagerBalanceSlots: {[ASSET]: 999n}}],
       ])
     );
-    expect(getZlcaPoolManagerBalanceSlots(ChainId.MONAD, hook)).toEqual(
+    expect(getZlcaPoolManagerBalanceSlots(ChainId.MONAD, hook, true)).toEqual(
       staticSlots
     );
   });
