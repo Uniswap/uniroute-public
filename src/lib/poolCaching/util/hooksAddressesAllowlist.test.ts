@@ -18,6 +18,7 @@ import {
   HOOK_MIN_GAS_PER_CHAIN,
   MAX_HOOK_MIN_SWAP_GAS_LIMIT,
   HOOKS_ADDRESSES_ALLOWLIST,
+  isSettleBeforeSwapForTrade,
   isZlcaHookPricedFromQuoter,
   isZlcaHookSettleBeforeSwap,
   isZlcaHookSettleBeforeSwapForTrade,
@@ -423,6 +424,65 @@ describe('TVL-bypass registries stay consistent with HOOKS_ADDRESSES_ALLOWLIST',
         ).toBe(false);
       }
     }
+  });
+
+  it('isSettleBeforeSwapForTrade answers as the ZLCA predicate for every ZLCA hook', () => {
+    for (const [chainIdStr, hooks] of Object.entries(ZLCA_HOOKS_PER_CHAIN)) {
+      const chainId = Number(chainIdStr);
+      for (const hook of Object.keys(hooks)) {
+        for (const exactIn of [true, false]) {
+          expect(isSettleBeforeSwapForTrade(chainId, hook, exactIn)).toBe(
+            isZlcaHookSettleBeforeSwapForTrade(chainId, hook, exactIn)
+          );
+        }
+      }
+    }
+  });
+
+  describe('the Tempo aggregator hook, a non-ZLCA hook that settles before the swap on exact-in trades only', () => {
+    const hook = UNISWAP_AGG_HOOK_ON_TEMPO;
+    const hookUppercased = hook.toUpperCase().replace('0X', '0x');
+
+    it('settles before the swap on an exact-in trade, case-insensitively', () => {
+      expect(isSettleBeforeSwapForTrade(CHAIN_ID_TEMPO, hook, true)).toBe(true);
+      expect(
+        isSettleBeforeSwapForTrade(CHAIN_ID_TEMPO, hookUppercased, true)
+      ).toBe(true);
+      expect(getSettleBeforeSwapHooks(CHAIN_ID_TEMPO, true)).toEqual([
+        '0x7169a78a59f136876e724b648fbb339a42f46888',
+      ]);
+    });
+
+    it('keeps swap-then-settle on an exact-out trade', () => {
+      expect(isSettleBeforeSwapForTrade(CHAIN_ID_TEMPO, hook, false)).toBe(
+        false
+      );
+      expect(getSettleBeforeSwapHooks(CHAIN_ID_TEMPO, false)).toEqual([]);
+    });
+
+    it('is not flagged on another chain or for another Tempo hook', () => {
+      expect(isSettleBeforeSwapForTrade(MAINNET, hook, true)).toBe(false);
+      expect(getSettleBeforeSwapHooks(MAINNET, true)).not.toContain(hook);
+      expect(
+        isSettleBeforeSwapForTrade(CHAIN_ID_TEMPO, ADDRESS_ZERO, true)
+      ).toBe(false);
+    });
+
+    it('takes on no ZLCA treatment', () => {
+      expect(ZLCA_HOOKS_PER_CHAIN[CHAIN_ID_TEMPO]).toBeUndefined();
+      expect(getTvlBypassHookAddresses(CHAIN_ID_TEMPO)).toBeUndefined();
+      expect(isZlcaHookPricedFromQuoter(CHAIN_ID_TEMPO, hook)).toBe(false);
+      // The exact-output route drop keys on this predicate.
+      expect(isZlcaHookSettleBeforeSwap(CHAIN_ID_TEMPO, hook)).toBe(false);
+      for (const exactIn of [true, false]) {
+        expect(
+          isZlcaHookSettleBeforeSwapForTrade(CHAIN_ID_TEMPO, hook, exactIn)
+        ).toBe(false);
+        expect(
+          getZlcaPoolManagerBalanceSlots(CHAIN_ID_TEMPO, hook, exactIn)
+        ).toBeUndefined();
+      }
+    });
   });
 
   it('isZlcaHookSettleBeforeSwap matches the flag case-insensitively and per chain', () => {

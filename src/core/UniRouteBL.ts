@@ -187,8 +187,8 @@ import {
   getHookMinSwapGasLimit,
   MAX_HOOK_MIN_SWAP_GAS_LIMIT,
   getProtocolForAggHookAddress,
+  isSettleBeforeSwapForTrade,
   isZlcaHookSettleBeforeSwap,
-  isZlcaHookSettleBeforeSwapForTrade,
 } from '../lib/poolCaching/util/hooksAddressesAllowlist';
 import {RedisCache} from '@uniswap/lib-cache/redis';
 import {simulationFailedGasUse} from './simulator/routing-api-port/gasLimit';
@@ -4661,7 +4661,7 @@ export class UniRouteBL implements IUniRoutedBL {
             sqrtPriceX96: v4Pool.sqrtPriceX96.toString(),
             sqrtRatioX96: v4Pool.sqrtPriceX96.toString(),
             hooks: v4Pool.hooks,
-            ...(isZlcaHookSettleBeforeSwapForTrade(
+            ...(isSettleBeforeSwapForTrade(
               chain.chainId,
               v4Pool.hooks,
               tradeType === TradeType.ExactIn

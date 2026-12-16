@@ -68,6 +68,7 @@ import {V2Pool} from '../models/pool/V2Pool';
 import {V3Fee, V3Pool} from '../models/pool/V3Pool';
 import {V4Pool} from '../models/pool/V4Pool';
 import {XSTOCK_WRAP_HOOKS_ON_MONAD} from '../lib/poolCaching/util/xStockWrapHooks';
+import {UNISWAP_AGG_HOOK_ON_TEMPO} from '../lib/poolCaching/util/aggHooksAddressesAllowlist';
 import {
   FEW_V2_SHELL_HOOK_ON_MAINNET_2,
   isZlcaHookSettleBeforeSwap,
@@ -169,9 +170,8 @@ vi.mock(
         typeof import('../lib/poolCaching/util/hooksAddressesAllowlist')
       >();
     return {
+      isSettleBeforeSwapForTrade: actual.isSettleBeforeSwapForTrade,
       isZlcaHookSettleBeforeSwap: actual.isZlcaHookSettleBeforeSwap,
-      isZlcaHookSettleBeforeSwapForTrade:
-        actual.isZlcaHookSettleBeforeSwapForTrade,
       getSettleBeforeSwapHooks: actual.getSettleBeforeSwapHooks,
       getZlcaPoolManagerBalanceSlots: actual.getZlcaPoolManagerBalanceSlots,
       USDD_PSM_HOOK_ON_MAINNET: actual.USDD_PSM_HOOK_ON_MAINNET,
@@ -3066,6 +3066,117 @@ describe('UniRouteBL', () => {
         ).toEqual([[[USDD_PSM_HOOK_ON_MAINNET, settleBeforeSwap]]]);
       }
     );
+
+    describe('a route through the Tempo aggregator hook', () => {
+      const ousd = new Address('0x20c0000000000000000000006a37DA5C996874BE');
+      const usdcE = new Address('0x20C000000000000000000000b9537d11c60E8b50');
+      const hookRoute = new RouteBasic(Protocol.V4, [
+        new V4Pool(
+          ousd,
+          usdcE,
+          500,
+          10,
+          UNISWAP_AGG_HOOK_ON_TEMPO,
+          0n,
+          V4Pool.computePoolId(ousd, usdcE, 500, 10, UNISWAP_AGG_HOOK_ON_TEMPO),
+          BigInt('79228162514264337593543950336'),
+          0n
+        ),
+      ]);
+
+      class TempoHookRoutesRepository implements IRoutesRepository {
+        async fetchRoutesForTokens(): Promise<RouteDiscoveryResult> {
+          return {routes: [], degradedReasons: []};
+        }
+
+        async getRoutes(): Promise<RouteDiscoveryResult> {
+          return {routes: [hookRoute], degradedReasons: []};
+        }
+      }
+
+      // `output` is the routes the quote strategy was handed and the served
+      // pool's settleBeforeSwap flag.
+      const tempoHookTests = [
+        {
+          testName: 'flags the pool settleBeforeSwap for EXACT_IN',
+          input: {tradeType: 'EXACT_IN'},
+          output: {quotedRoutes: [hookRoute.poolPathKey()], flag: true},
+        },
+        {
+          testName:
+            'keeps the route for EXACT_OUT and leaves the pool unflagged',
+          input: {tradeType: 'EXACT_OUT'},
+          output: {quotedRoutes: [hookRoute.poolPathKey()], flag: undefined},
+        },
+      ];
+
+      for (const test of tempoHookTests) {
+        it(test.testName, async () => {
+          const quotedRoutes: string[] = [];
+          const strategy = new FakeQuoteStrategy(async (...args) => {
+            const routes = args[8];
+            quotedRoutes.push(...routes.map(route => route.poolPathKey()));
+            return routes.map(
+              route =>
+                new QuoteSplit([
+                  new QuoteBasic(route, 49_995_000_000n, undefined, {
+                    gasUse: 150000n,
+                    gasPriceInWei: 30000000000n,
+                    gasCostInWei: 4500000000000000n,
+                    gasCostInEth: 0.0045,
+                  }),
+                ])
+            );
+          });
+          mockedRpcProviderMap.set(ChainId.TEMPO, mockProvider);
+          const uniRouteBL = new UniRouteBL(
+            serviceConfig,
+            redisCache,
+            chainRepository,
+            poolDiscoverer,
+            freshPoolDetailsWrapper,
+            tokenHandler,
+            quoteFetcher,
+            quoteSelector,
+            routeQuoteAllocator,
+            gasEstimateProvider,
+            noGasConverter,
+            new TempoHookRoutesRepository(),
+            cachedRoutesRepository,
+            noRouteCacheRepository,
+            strategy,
+            dummySimulator,
+            quoteRequestValidator,
+            tokenProvider,
+            mockedRpcProviderMap,
+            stateOverrideResolver,
+            osakaChainFeatures
+          );
+
+          const response = await uniRouteBL.quote(
+            ctx,
+            create(QuoteRequestSchema, {
+              ...baseRequest,
+              tokenInAddress: usdcE.address,
+              tokenInChainId: ChainId.TEMPO,
+              tokenOutAddress: ousd.address,
+              tokenOutChainId: ChainId.TEMPO,
+              amount: '50000000000',
+              protocols: 'v4',
+              tradeType: test.input.tradeType,
+            })
+          );
+
+          expect(response.error).toBeUndefined();
+          expect(quotedRoutes).toEqual(test.output.quotedRoutes);
+          expect(
+            response.route.map(route =>
+              route.pools.map(pool => [pool.hooks, pool.settleBeforeSwap])
+            )
+          ).toEqual([[[UNISWAP_AGG_HOOK_ON_TEMPO, test.output.flag]]]);
+        });
+      }
+    });
 
     it('should correctly format single route response', async () => {
       const request = create(QuoteRequestSchema, {

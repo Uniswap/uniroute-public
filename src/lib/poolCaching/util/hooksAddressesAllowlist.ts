@@ -25,6 +25,7 @@ import {
   PANCAKESWAP_V3,
   STABLE_SWAP,
   STABLE_SWAP_NG,
+  UNISWAP_AGG_HOOK_ON_TEMPO,
 } from './aggHooksAddressesAllowlist';
 import {Protocol} from '../../../models/pool/Protocol';
 
@@ -1556,10 +1557,51 @@ export function isZlcaHookSettleBeforeSwapForTrade(
 }
 
 /**
- * The lowercased ZLCA hooks on `chainId` whose input a trade settles before
- * the swap: those flagged `settleBeforeSwap` (the static registry's, plus
- * factory-discovered hooks not listed statically), and on an exact-input
- * trade those flagged `settleBeforeSwapExactIn`.
+ * Hooks outside `ZLCA_HOOKS_PER_CHAIN` that take the swap input out of the
+ * PoolManager inside `beforeSwap`, lowercased, by chain. A trade through one
+ * is encoded as for a `settleBeforeSwapExactIn` hook: SETTLE then SWAP on
+ * exact input, the ordinary SWAP then SETTLE on exact output. Listing a hook
+ * here brings none of a ZLCA entry's other treatment: no TVL bypass, per-hop
+ * gas overhead, quoter-priced slot0 or `poolManagerBalanceSlots` quote
+ * funding.
+ *
+ * The Tempo aggregator hook fills from the Tempo DEX. Its single-hop routes
+ * are quoted by the hook's own `quote()` (`AggHookQuoter`), which reads no
+ * PoolManager balance, so its quotes need no funding.
+ */
+const NON_ZLCA_SETTLE_BEFORE_SWAP_EXACT_IN_HOOKS_PER_CHAIN: Readonly<
+  Record<number, ReadonlySet<string>>
+> = {
+  [ChainId.TEMPO]: new Set([UNISWAP_AGG_HOOK_ON_TEMPO.toLowerCase()]),
+};
+
+/**
+ * Whether a trade through `hooks` on `chainId` settles the hook's input
+ * before the swap: a ZLCA hook as `isZlcaHookSettleBeforeSwapForTrade`
+ * answers, or on an exact-input trade a
+ * `NON_ZLCA_SETTLE_BEFORE_SWAP_EXACT_IN_HOOKS_PER_CHAIN` hook.
+ */
+export function isSettleBeforeSwapForTrade(
+  chainId: number,
+  hooks: string,
+  exactIn: boolean
+): boolean {
+  return (
+    isZlcaHookSettleBeforeSwapForTrade(chainId, hooks, exactIn) ||
+    (exactIn &&
+      NON_ZLCA_SETTLE_BEFORE_SWAP_EXACT_IN_HOOKS_PER_CHAIN[chainId]?.has(
+        hooks.toLowerCase()
+      ) === true)
+  );
+}
+
+/**
+ * The lowercased hooks on `chainId` whose input a trade settles before the
+ * swap, as `isSettleBeforeSwapForTrade` answers for each: the ZLCA hooks
+ * flagged `settleBeforeSwap` (the static registry's, plus factory-discovered
+ * hooks not listed statically), and on an exact-input trade those flagged
+ * `settleBeforeSwapExactIn` and the
+ * `NON_ZLCA_SETTLE_BEFORE_SWAP_EXACT_IN_HOOKS_PER_CHAIN` hooks.
  */
 export function getSettleBeforeSwapHooks(
   chainId: number,
@@ -1571,9 +1613,10 @@ export function getSettleBeforeSwapHooks(
     ...getDynamicSettleBeforeSwapHooks(chainId).filter(
       hook => !(hook in staticConfigs)
     ),
+    ...(NON_ZLCA_SETTLE_BEFORE_SWAP_EXACT_IN_HOOKS_PER_CHAIN[chainId] ?? []),
   ];
   return candidateHooks.filter(hook =>
-    isZlcaHookSettleBeforeSwapForTrade(chainId, hook, exactIn)
+    isSettleBeforeSwapForTrade(chainId, hook, exactIn)
   );
 }
 
