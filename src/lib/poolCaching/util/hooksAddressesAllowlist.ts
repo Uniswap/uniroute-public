@@ -639,7 +639,7 @@ export const DUALPOOL_HOOK_ON_MAINNET =
 // Aerodrome Slipstream aggregator singleton on Base: no `expiryBlock()`,
 // wired to the Slipstream factory 0xf8f2eB4940CFE7d13603DDDD87f123820Fc061Ef.
 export const SLIPSTREAM_AGG_HOOK_ON_BASE =
-  '0xa1dfe862f1111f5e9d466fd4d7297d7d4fa76888';
+  '0xa1a5248da88ca5668487f7583f53fff0fc052888';
 // Aerodrome Classic aggregator
 export const AERODROME_CLASSIC_AGGREGATOR_ON_BASE =
   '0xa27c837fff49db0089f639a5ae2362c17f7b2888';
@@ -648,31 +648,22 @@ export const AERODROME_CLASSIC_AGGREGATOR_V2_ON_BASE =
 // FountainUrm ERC-4626 wrapper
 export const FOUNTAIN_URM_HOOK_ON_BASE =
   '0xe55a5e3d35ad2b0bbe3a0bf9ad13de2599d2e888';
-// WOOFi aggregator
-export const WOOFI_AGGREGATOR_ON_BASE =
-  '0x77132a6b5760651447da262b1180430ae84e2888';
-export const WOO_PPV2_AGGREGATOR_ON_POLYGON =
-  '0xf6e170d6ea82c005e90c101e65a57784be072888';
-export const WOO_PPV2_AGGREGATOR_ON_ARBITRUM =
-  '0x3336b2bfc1fc2edd5d0c34abeaafab379c742888';
-export const WOO_PPV2_AGGREGATOR_ON_OPTIMISM =
-  '0x41ef917128875f75da696a31654440d05d322888';
-export const WOO_PPV2_AGGREGATOR_ON_AVALANCHE =
-  '0x2725ffb0695a5aebaf7330e8bc9442f8eed52888';
+// WOOFi aggregator: WooPPV2 through WOOFi's WOOFiGateway
+// (0x22c69c753d5166a7407e723375344fe9f0e3336e on every chain)
 export const WOOFI_AGGREGATOR_ON_ARBITRUM =
-  '0x772d41ff3325b5457be90cd79f0dd5c56be12888';
+  '0x7776b8872702a2bb03f8ddf169f4c68ad6ff2888';
 export const WOOFI_AGGREGATOR_ON_AVALANCHE =
-  '0x77ce1bcb2bcca5fb6677fcd9deb68a7b64c72888';
+  '0x777a874556b8527cd16301459b9b251418172888';
+export const WOOFI_AGGREGATOR_ON_BASE =
+  '0x77e19f9fbe189293c817c19aef8c26b253532888';
 export const WOOFI_AGGREGATOR_ON_BNB =
-  '0x774791c6557d3ce1fcddc8f29d8a8f5f945c2888';
-export const WOO_PPV2_AGGREGATOR_ON_BASE =
-  '0x75340154bf95f1c9f7c57cf71aad9e8d42002888';
-export const WOO_PPV2_AGGREGATOR_V2_ON_OPTIMISM =
-  '0x0cb1c425aba82507adb89c067e7646c52fa02888';
-export const WOO_PPV2_AGGREGATOR_V2_ON_ARBITRUM =
-  '0x08f1f30bc37ce96ef8370d0cc7f550e3cafc2888';
-export const WOO_PPV2_AGGREGATOR_V2_ON_POLYGON =
-  '0x007dfd3aa3c72ea427dfe6c655f247a9f9e72888';
+  '0x77977fe2229f892b08a2935af868da80ae892888';
+export const WOOFI_AGGREGATOR_ON_OPTIMISM =
+  '0x77e15975c9d6cc6cf8d7c039a4b0b91edba72888';
+export const WOOFI_AGGREGATOR_ON_POLYGON =
+  '0x77dbb37bedcb77cfcca41952e02ec47b20822888';
+export const WOOFI_AGGREGATOR_ON_ROBINHOOD =
+  '0x77677df6c966fd9f8f49f95b8fd8053be08f2888';
 // PropAMM aggregator
 export const PROPAMM_AGGREGATOR_ON_BASE =
   '0x5159b939db93df3a9cce73a2449c8727b4daa888';
@@ -683,7 +674,15 @@ export const AERO_SLIPSTREAM_AGGREGATOR_ON_OPTIMISM =
 // Aero V3 CLFactory 0x9CB220581b91b0C83223012FE69688b92aD07a76. Also listed in
 // GuideStar as aeroSlipstreamV3.
 export const AERO_V3_SLIPSTREAM_AGGREGATOR_ON_BASE =
-  '0xa17be220bfb2325482b32e5c6e3d7cf2b7702888';
+  '0xa136a61364d2b2f728799366ecabd95ec82a2888';
+// Uniswap's VelodromeV2Aggregator singletons (no author fee), wired to the
+// Aerodrome classic PoolFactory 0x420DD381b31aEf6683db6B902084cB0FFECe40Da: one
+// for volatile pools (tickSpacing 1), one for stable pools (tickSpacing 2). Also
+// listed in GuideStar as velodromeV2.
+export const VELODROME_V2_VOLATILE_AGGREGATOR_ON_BASE =
+  '0xa2967710f6bd5c39a82beea75556a57160e82888';
+export const VELODROME_V2_STABLE_AGGREGATOR_ON_BASE =
+  '0xa34ff3138aae3a1b8a49f204b46bade772e02888';
 export const AERO_SLIPSTREAM_AGGREGATOR_ON_ARC =
   '0x0bf6bd200bb39df2d85578d1725e3f40d6682888';
 export const AERO_SLIPSTREAM_ELYSIUM_AGGREGATOR_ON_ELYSIUM =
@@ -1105,6 +1104,19 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
       gasOverheadPerHop: 700_000n,
       sqrtPriceFromQuoter: true,
     },
+    // beforeSwap traced through the V4 Quoter on every pool: up to 293k
+    // (volatile) and 490k (stable). settleBeforeSwap is off on purpose: the
+    // hook takes its input from the PoolManager inside beforeSwap, so an input
+    // token the PoolManager holds too little of fails the quote and the route
+    // is dropped, which beats keeping a balance-slot map per token.
+    [VELODROME_V2_VOLATILE_AGGREGATOR_ON_BASE]: {
+      gasOverheadPerHop: 500_000n,
+      sqrtPriceFromQuoter: true,
+    },
+    [VELODROME_V2_STABLE_AGGREGATOR_ON_BASE]: {
+      gasOverheadPerHop: 500_000n,
+      sqrtPriceFromQuoter: true,
+    },
     [SLIPSTREAM_AGG_HOOK_ON_BASE]: {
       gasOverheadPerHop: 500_000n,
       sqrtPriceFromQuoter: true,
@@ -1135,10 +1147,6 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
       sqrtPriceFromQuoter: true,
     },
     [WOOFI_AGGREGATOR_ON_BASE]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-    },
-    [WOO_PPV2_AGGREGATOR_ON_BASE]: {
       gasOverheadPerHop: 500_000n,
       sqrtPriceFromQuoter: true,
       settleBeforeSwap: true,
@@ -1188,27 +1196,6 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
   [ChainId.ARBITRUM_ONE]: {
     [FLETH_HOOK_ON_ARBITRUM]: {gasOverheadPerHop: 500_000n},
     [GUIDESTAR_STABLE_STABLE_HOOK_ON_ARBITRUM]: {gasOverheadPerHop: 50_000n},
-    [WOO_PPV2_AGGREGATOR_ON_ARBITRUM]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-      settleBeforeSwap: true,
-      poolManagerBalanceSlots: {
-        '0x912ce59144191c1204e64559fe8253a0e49e6548': 51n,
-        '0xaf88d065e77c8cc2239327c5edb3a432268e5831': 9n,
-      },
-    },
-    [WOO_PPV2_AGGREGATOR_V2_ON_ARBITRUM]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-      settleBeforeSwap: true,
-      poolManagerBalanceSlots: {
-        '0xaf88d065e77c8cc2239327c5edb3a432268e5831': 9n,
-        '0xfd086bc7cd5c481dcc9c85ebe478a1c0b69fcbb9': 51n,
-        '0x2f2a2543b76a4166549f7aab2e75bef0aefc5b0f': 51n,
-        '0x912ce59144191c1204e64559fe8253a0e49e6548': 51n,
-        '0x82af49447d8a07e3bd95bd0d56f35241523fbab1': 51n,
-      },
-    },
     [WOOFI_AGGREGATOR_ON_ARBITRUM]: {
       gasOverheadPerHop: 500_000n,
       sqrtPriceFromQuoter: true,
@@ -1223,37 +1210,36 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
     },
   },
   [ChainId.OPTIMISM]: {
-    [WOO_PPV2_AGGREGATOR_ON_OPTIMISM]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-      settleBeforeSwap: true,
-      poolManagerBalanceSlots: {
-        '0x4200000000000000000000000000000000000006': 3n,
-        '0x94b008aa00579c1307b0ef2c499ad98a8ce58e58': 0n,
-        '0x0b2c639c533813f4aa9d7837caf62653d097ff85': 9n,
-        '0x68f180fcce6836688e9084f035309e29bf0a2095': 0n,
-        '0x4200000000000000000000000000000000000042': 0n,
-      },
-    },
-    [WOO_PPV2_AGGREGATOR_V2_ON_OPTIMISM]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-      settleBeforeSwap: true,
-      poolManagerBalanceSlots: {
-        '0x4200000000000000000000000000000000000006': 3n,
-        '0x68f180fcce6836688e9084f035309e29bf0a2095': 0n,
-        '0x94b008aa00579c1307b0ef2c499ad98a8ce58e58': 0n,
-        '0x7f5c764cbc14f9669b88837ca1490cca17c31607': 0n,
-        '0x4200000000000000000000000000000000000042': 0n,
-        '0x0b2c639c533813f4aa9d7837caf62653d097ff85': 9n,
-      },
-    },
     [AERO_SLIPSTREAM_AGGREGATOR_ON_OPTIMISM]: {
       gasOverheadPerHop: 500_000n,
       sqrtPriceFromQuoter: true,
     },
+    [WOOFI_AGGREGATOR_ON_OPTIMISM]: {
+      gasOverheadPerHop: 500_000n,
+      sqrtPriceFromQuoter: true,
+      settleBeforeSwap: true,
+      poolManagerBalanceSlots: {
+        '0x4200000000000000000000000000000000000006': 3n,
+        '0x94b008aa00579c1307b0ef2c499ad98a8ce58e58': 0n,
+        '0x0b2c639c533813f4aa9d7837caf62653d097ff85': 9n,
+        '0x68f180fcce6836688e9084f035309e29bf0a2095': 0n,
+        '0x4200000000000000000000000000000000000042': 0n,
+      },
+    },
   },
   [ChainId.AVALANCHE]: {
+    [WOOFI_AGGREGATOR_ON_AVALANCHE]: {
+      gasOverheadPerHop: 500_000n,
+      sqrtPriceFromQuoter: true,
+      settleBeforeSwap: true,
+      poolManagerBalanceSlots: {
+        '0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7': 51n,
+        '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e': 9n,
+        '0x49d5c2bdffac6ce2bfdb6640f4f80f226bc10bab': 0n,
+        '0x152b9d0fdc40c096757f570a51e494bd4b943e50': 0n,
+        '0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7': 3n,
+      },
+    },
     [LOOPER_LFJ_HOOK_ON_AVALANCHE]: {
       gasOverheadPerHop: 500_000n,
       settleBeforeSwap: true,
@@ -1280,29 +1266,6 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
       poolManagerBalanceSlots: {
         '0x152b9d0fdc40c096757f570a51e494bd4b943e50': 0n,
         '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e': 9n,
-      },
-    },
-    [WOO_PPV2_AGGREGATOR_ON_AVALANCHE]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-      settleBeforeSwap: true,
-      poolManagerBalanceSlots: {
-        '0x49d5c2bdffac6ce2bfdb6640f4f80f226bc10bab': 0n,
-        '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e': 9n,
-        '0x152b9d0fdc40c096757f570a51e494bd4b943e50': 0n,
-        '0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7': 3n,
-      },
-    },
-    [WOOFI_AGGREGATOR_ON_AVALANCHE]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-      settleBeforeSwap: true,
-      poolManagerBalanceSlots: {
-        '0x9702230a8ea53601f5cd2dc00fdbc13d4df4a8c7': 51n,
-        '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e': 9n,
-        '0x49d5c2bdffac6ce2bfdb6640f4f80f226bc10bab': 0n,
-        '0x152b9d0fdc40c096757f570a51e494bd4b943e50': 0n,
-        '0xb31f66aa3c1e785363f0875a1b74e27b85fd66c7': 3n,
       },
     },
     [DODO_V2_AGGREGATOR_BTCB_USDC_ON_AVALANCHE]: {
@@ -1396,7 +1359,7 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
     },
   },
   [ChainId.POLYGON]: {
-    [WOO_PPV2_AGGREGATOR_ON_POLYGON]: {
+    [WOOFI_AGGREGATOR_ON_POLYGON]: {
       gasOverheadPerHop: 500_000n,
       sqrtPriceFromQuoter: true,
       settleBeforeSwap: true,
@@ -1406,19 +1369,6 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
         '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359': 9n,
         '0x2791bca1f2de4661ed88a30c99a7a9449aa84174': 0n,
         '0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6': 0n,
-      },
-    },
-    [WOO_PPV2_AGGREGATOR_V2_ON_POLYGON]: {
-      gasOverheadPerHop: 500_000n,
-      sqrtPriceFromQuoter: true,
-      settleBeforeSwap: true,
-      poolManagerBalanceSlots: {
-        '0x2791bca1f2de4661ed88a30c99a7a9449aa84174': 0n,
-        '0xc2132d05d31c914a87c6611c10748aeb04b58e8f': 0n,
-        '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359': 9n,
-        '0x1bfd67037b42cf73acf2047067bd4f2c47d9bfd6': 0n,
-        '0x0d500b1d8e8ef31e21c99d1db9a6444d3adf1270': 3n,
-        '0x7ceb23fd6bc0add59e62ac25578270cff1b9f619': 0n,
       },
     },
     [DODO_V2_AGGREGATOR_WBTC_USDC_ON_POLYGON]: {
@@ -1445,6 +1395,15 @@ export const ZLCA_HOOKS_PER_CHAIN: Partial<
   },
   [ChainId.ROBINHOOD]: {
     [FLETH_HOOK_ON_ROBINHOOD]: {gasOverheadPerHop: 500_000n},
+    [WOOFI_AGGREGATOR_ON_ROBINHOOD]: {
+      gasOverheadPerHop: 500_000n,
+      sqrtPriceFromQuoter: true,
+      settleBeforeSwap: true,
+      poolManagerBalanceSlots: {
+        '0x0bd7d308f8e1639fab988df18a8011f41eacad73': 51n,
+        '0x5fc5360d0400a0fd4f2af552add042d716f1d168': 1n,
+      },
+    },
     [BIN_HOOK_V2_ON_ROBINHOOD]: {
       gasOverheadPerHop: 500_000n,
       sqrtPriceFromQuoter: true,
@@ -3085,8 +3044,7 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
   [ChainId.OPTIMISM]: [
     ADDRESS_ZERO,
     AERO_SLIPSTREAM_AGGREGATOR_ON_OPTIMISM,
-    WOO_PPV2_AGGREGATOR_ON_OPTIMISM,
-    WOO_PPV2_AGGREGATOR_V2_ON_OPTIMISM,
+    WOOFI_AGGREGATOR_ON_OPTIMISM,
     ARRAKIS_PRIVATE_HOOK_V2,
     WETH_HOOKS_ADDRESS_ON_OP_MAINNET,
     FINDEX_HOOK_ON_OPTIMISM,
@@ -3120,8 +3078,6 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     FLAUNCH_POSITION_MANAGER_V1_6_ON_ARBITRUM,
     GUIDESTAR_STABLE_STABLE_HOOK_ON_ARBITRUM,
     BANKR_LAUNCH_HOOK,
-    WOO_PPV2_AGGREGATOR_ON_ARBITRUM,
-    WOO_PPV2_AGGREGATOR_V2_ON_ARBITRUM,
     WOOFI_AGGREGATOR_ON_ARBITRUM,
     POOL_AGL_HOOK,
   ],
@@ -3135,8 +3091,7 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     FINDEX_HOOK_V2_ON_POLYGON,
     DODO_V2_AGGREGATOR_WBTC_USDC_ON_POLYGON,
     DODO_V2_AGGREGATOR_USDCE_WETH_ON_POLYGON,
-    WOO_PPV2_AGGREGATOR_ON_POLYGON,
-    WOO_PPV2_AGGREGATOR_V2_ON_POLYGON,
+    WOOFI_AGGREGATOR_ON_POLYGON,
     POOL_AGL_HOOK,
   ],
   [ChainId.POLYGON_MUMBAI]: [ADDRESS_ZERO],
@@ -3183,7 +3138,6 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     PHARAOH_LB_AGGREGATOR_ON_AVALANCHE,
     DODO_V2_AGGREGATOR_BTCB_USDC_ON_AVALANCHE,
     DODO_V2_AGGREGATOR_WETHE_USDC_ON_AVALANCHE,
-    WOO_PPV2_AGGREGATOR_ON_AVALANCHE,
     WOOFI_AGGREGATOR_ON_AVALANCHE,
     POOL_AGL_HOOK,
   ],
@@ -3211,6 +3165,8 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     MEMESTOCK_HOOK_ON_BASE,
     BANKR_INDEX_HOOK_ON_BASE,
     AERO_V3_SLIPSTREAM_AGGREGATOR_ON_BASE,
+    VELODROME_V2_VOLATILE_AGGREGATOR_ON_BASE,
+    VELODROME_V2_STABLE_AGGREGATOR_ON_BASE,
     FLUID_DEX_T1_AGGREGATOR_ON_BASE,
     BANKR_LAUNCH_HOOK,
     FEE_HOOK_ON_BASE,
@@ -3355,7 +3311,6 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
     AERODROME_CLASSIC_AGGREGATOR_V2_ON_BASE,
     FOUNTAIN_URM_HOOK_ON_BASE,
     WOOFI_AGGREGATOR_ON_BASE,
-    WOO_PPV2_AGGREGATOR_ON_BASE,
     PROPAMM_AGGREGATOR_ON_BASE,
     B20_HOOK_ON_BASE,
     LAUNCH_HOOK_4_ON_BASE,
@@ -3427,6 +3382,7 @@ export const HOOKS_ADDRESSES_ALLOWLIST: Partial<
   [ChainId.MEGAETH]: [ADDRESS_ZERO],
   [ChainId.ROBINHOOD]: [
     POOLZ_FEE_HOOK_ON_ROBINHOOD,
+    WOOFI_AGGREGATOR_ON_ROBINHOOD,
     UP_ONLY_CLASSIC_HOOK_ON_ROBINHOOD,
     HELM_FEE_HOOK_ON_ROBINHOOD,
     STRAY_FEE_HOOK_ON_ROBINHOOD,

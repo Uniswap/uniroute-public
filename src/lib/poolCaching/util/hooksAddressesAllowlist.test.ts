@@ -28,6 +28,8 @@ import {
   SLIPSTREAM_AGG_HOOK_ON_BASE,
   USDD_PSM_HOOK_ON_BNB,
   USDD_PSM_HOOK_ON_MAINNET,
+  VELODROME_V2_STABLE_AGGREGATOR_ON_BASE,
+  VELODROME_V2_VOLATILE_AGGREGATOR_ON_BASE,
   WETH_HOOKS_ADDRESS_ON_ARBITRUM,
   WETH_HOOKS_ADDRESS_ON_BASE,
   WETH_HOOKS_ADDRESS_ON_MAINNET,
@@ -89,6 +91,20 @@ describe('AGG_HOOKS_PER_CHAIN', () => {
     expect(
       getTvlBypassHookAddresses(ChainId.BASE)?.has(SLIPSTREAM_AGG_HOOK_ON_BASE)
     ).toBe(true);
+  });
+
+  it.each([
+    VELODROME_V2_VOLATILE_AGGREGATOR_ON_BASE,
+    VELODROME_V2_STABLE_AGGREGATOR_ON_BASE,
+  ])('routes the Base Velodrome V2 singleton %s as a ZLCA hook', hook => {
+    expect(getProtocolForAggHookAddress(hook, ChainId.BASE)).toBeUndefined();
+    expect(ZLCA_HOOKS_PER_CHAIN[ChainId.BASE]?.[hook]).toEqual({
+      gasOverheadPerHop: 500_000n,
+      sqrtPriceFromQuoter: true,
+    });
+    expect(HOOKS_ADDRESSES_ALLOWLIST[ChainId.BASE]).toContain(hook);
+    expect(getTvlBypassHookAddresses(ChainId.BASE)?.has(hook)).toBe(true);
+    expect(isZlcaHookSettleBeforeSwap(ChainId.BASE, hook)).toBe(false);
   });
 });
 
