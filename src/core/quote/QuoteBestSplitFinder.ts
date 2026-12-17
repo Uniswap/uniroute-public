@@ -15,6 +15,7 @@ import {
 } from '../../lib/observability';
 import {getProtocolForAggHookAddress} from '../../lib/poolCaching/util/hooksAddressesAllowlist';
 import {V4Pool} from '../../models/pool/V4Pool';
+import {isV4EthWethFakePool} from '../../lib/poolUtils';
 import {
   assertValidSliceMs,
   DEFAULT_EVENT_LOOP_SLICE_MS,
@@ -287,40 +288,63 @@ export class QuoteBestSplitFinder<
     this.now = now;
   }
 
+  /**
+   * The route's pools without a fake ETH/WETH connector at either end. The
+   * connector only appears in mixed routes (the V4Quoter cannot quote it), and
+   * router-sdk's `MixedRouteSDK` drops it before encoding, so a mixed route
+   * ending `… → X/ETH (v4) → fake` settles in ETH although its path ends in
+   * WETH, and one starting `fake → WETH/X` takes WETH although its path starts
+   * in ETH. universal-router-sdk picks the trade's input and output wrap/unwrap
+   * from the first route of a split only, so the ETH/WETH conflict check has to
+   * compare the currencies the routes actually settle in.
+   *
+   * This also bars a split that would execute because its ETH-settling leg
+   * happens to be first (the SDK wraps the router's whole balance). Swap order
+   * is v2, v3, v4, mixed, so that holds only for an all-mixed split, and the
+   * finder cannot see the order; correctness wins over those few splits.
+   */
+  private settlementPath(route: RouteBasic<TPool>): TPool[] {
+    const {path} = route;
+    let start = 0;
+    let end = path.length;
+    while (start < end && isV4EthWethFakePool(path[start])) start++;
+    while (end > start && isV4EthWethFakePool(path[end - 1])) end--;
+    const strippedNothing = start === 0 && end === path.length;
+    return strippedNothing || start === end ? path : path.slice(start, end);
+  }
+
   private routeHasGivenAddressAsInputOrOutput(
     route: RouteBasic<TPool>,
     address: string
   ): boolean {
-    if (route.path.length === 0) return false;
-    if (route.path.length === 1) {
+    const path = this.settlementPath(route);
+    if (path.length === 0) return false;
+    if (path.length === 1) {
       return (
-        route.path[0].token0.address.toLowerCase() === address.toLowerCase() ||
-        route.path[0].token1.address.toLowerCase() === address.toLowerCase()
+        path[0].token0.address.toLowerCase() === address.toLowerCase() ||
+        path[0].token1.address.toLowerCase() === address.toLowerCase()
       );
     }
     // We have more than one pool in the route. Determine the tokenInAddress
-    let tokenInAddress = route.path[0].token0.address.toLowerCase();
-    let otherTokenAddress = route.path[0].token1.address.toLowerCase();
+    let tokenInAddress = path[0].token0.address.toLowerCase();
+    let otherTokenAddress = path[0].token1.address.toLowerCase();
     // Check if the next pool has the tokenInAddress as token0 or token1, if it does, then the tokenInAddress is the other token
     if (
-      route.path[1].token0.address.toLowerCase() ===
-        tokenInAddress.toLowerCase() ||
-      route.path[1].token1.address.toLowerCase() ===
-        tokenInAddress.toLowerCase()
+      path[1].token0.address.toLowerCase() === tokenInAddress.toLowerCase() ||
+      path[1].token1.address.toLowerCase() === tokenInAddress.toLowerCase()
     ) {
-      tokenInAddress = route.path[0].token1.address.toLowerCase();
-      otherTokenAddress = route.path[0].token0.address.toLowerCase();
+      tokenInAddress = path[0].token1.address.toLowerCase();
+      otherTokenAddress = path[0].token0.address.toLowerCase();
     }
     // Now that we have the tokenInAddress, keep going through the route to find the tokenOutAddress.
     // The tokenOutAddress is the other token in the last pool.
-    for (let i = 1; i < route.path.length; i++) {
+    for (let i = 1; i < path.length; i++) {
       if (
-        route.path[i].token0.address.toLowerCase() ===
-        otherTokenAddress.toLowerCase()
+        path[i].token0.address.toLowerCase() === otherTokenAddress.toLowerCase()
       ) {
-        otherTokenAddress = route.path[i].token1.address.toLowerCase();
+        otherTokenAddress = path[i].token1.address.toLowerCase();
       } else {
-        otherTokenAddress = route.path[i].token0.address.toLowerCase();
+        otherTokenAddress = path[i].token0.address.toLowerCase();
       }
     }
     const tokenOutAddress = otherTokenAddress;

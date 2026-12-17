@@ -10,6 +10,7 @@ import {Address} from '../../models/address/Address';
 import {TradeType} from '../../models/quote/TradeType';
 import {Protocol} from '../../models/pool/Protocol';
 import {V4Pool} from '../../models/pool/V4Pool';
+import {getV4EthWethFakePool} from '../../lib/poolUtils';
 import {STABLE_SWAP_NG} from '../../lib/poolCaching/util/aggHooksAddressesAllowlist';
 import {DEFAULT_EVENT_LOOP_SLICE_MS} from '../../lib/eventLoopSlicer';
 
@@ -443,6 +444,94 @@ describe('QuoteBestSplitFinder', () => {
             )
         )
       ).toBe(true);
+    });
+
+    describe('routes that settle through the fake ETH/WETH pool', () => {
+      // universal-router-sdk takes a split's input and output wrap/unwrap from
+      // its first route, and router-sdk drops the fake connector from mixed
+      // routes. A leg that reaches or leaves WETH through the connector settles
+      // in ETH, so it must not share a split with a leg that settles in WETH.
+      const usdc = new Address('0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48');
+      const wbtc = new Address('0x2260fac5e5542a773aa44fbcfedf7c193bc2c599');
+      const weth = new Address(
+        WRAPPED_NATIVE_CURRENCY[ChainId.MAINNET].address
+      );
+      const native = new Address(ADDRESS_ZERO);
+      const fakeEthWeth = getV4EthWethFakePool(ChainId.MAINNET);
+      if (!fakeEthWeth) throw new Error('mainnet has a fake ETH/WETH pool');
+
+      const pool = (token0: Address, token1: Address, address: string) =>
+        new MockPool(token0, token1, new Address(address));
+      const mixedRoute = (pools: V4Pool[], percentage: number) =>
+        new RouteBasic<V4Pool>(Protocol.MIXED, pools, percentage);
+
+      // Offers each leg at 50% and 100%; the 50/50 split out-quotes either
+      // leg alone, so only the ETH/WETH conflict check can keep them apart.
+      const splitTwoLegs = async (legA: V4Pool[], legB: V4Pool[]) => {
+        const halfA = mixedRoute(legA, 50);
+        const halfB = mixedRoute(legB, 50);
+        const splits = await new QuoteBestSplitFinder<V4Pool>().findBestSplits(
+          ChainId.MAINNET,
+          new Map<number, QuoteBasic[]>([
+            [50, [new QuoteBasic(halfA, 600n), new QuoteBasic(halfB, 500n)]],
+            [
+              100,
+              [
+                new QuoteBasic(mixedRoute(legA, 100), 1000n),
+                new QuoteBasic(mixedRoute(legB, 100), 900n),
+              ],
+            ],
+          ]),
+          10,
+          2,
+          5,
+          1000,
+          TradeType.ExactIn,
+          [],
+          mockContext
+        );
+        expect(splits.length).toBeGreaterThan(0);
+        return splits.some(
+          routes => routes.includes(halfA) && routes.includes(halfB)
+        );
+      };
+
+      it('keeps a leg ending through the connector apart from a WETH-ending leg', async () => {
+        const ethSettlingLeg = [
+          pool(usdc, wbtc, '0x99ac8ca7087fa4a2a1fb6357269965a2014abc35'),
+          pool(wbtc, native, '0x5555555555555555555555555555555555555555'),
+          fakeEthWeth,
+        ];
+        const wethLeg = [
+          pool(usdc, weth, '0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640'),
+        ];
+
+        expect(await splitTwoLegs(ethSettlingLeg, wethLeg)).toBe(false);
+      });
+
+      it('keeps a leg starting through the connector apart from an ETH-input leg', async () => {
+        const wethTakingLeg = [
+          fakeEthWeth,
+          pool(weth, usdc, '0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640'),
+        ];
+        const ethLeg = [
+          pool(native, usdc, '0x6666666666666666666666666666666666666666'),
+        ];
+
+        expect(await splitTwoLegs(wethTakingLeg, ethLeg)).toBe(false);
+      });
+
+      it('combines a leg starting through the connector with a WETH-input leg', async () => {
+        const wethTakingLeg = [
+          fakeEthWeth,
+          pool(weth, usdc, '0x88e6a0c2ddd26feeb64f039a2c41296fcb3f5640'),
+        ];
+        const wethLeg = [
+          pool(weth, usdc, '0x8ad599c3a0ff1de082011efddc58f1908eb6e6d8'),
+        ];
+
+        expect(await splitTwoLegs(wethTakingLeg, wethLeg)).toBe(true);
+      });
     });
 
     it('should respect maxSplitRoutes limit', async () => {

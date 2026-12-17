@@ -1,9 +1,8 @@
 import {RouteBasic} from '../../models/route/RouteBasic';
 import {Address} from '../../models/address/Address';
 import {buildMetricKey, IUniRouteServiceConfig} from '../../lib/config';
-import {FAKE_TICK_SPACING, getV4EthWethFakePool} from '../../lib/poolUtils';
+import {getV4EthWethFakePool, isV4EthWethFakePool} from '../../lib/poolUtils';
 import {ChainId} from '../../lib/config';
-import {V4Pool} from '../../models/pool/V4Pool';
 import {Context as UniContext} from '@uniswap/lib-uni/context';
 import {Pool} from '../../models/pool/Pool';
 import {Protocol} from '../../models/pool/Protocol';
@@ -173,10 +172,8 @@ export class RouteFinder<TPool extends Pool> implements IRouteFinder<TPool> {
     useExtendedHops: boolean
   ): void {
     // Special case for routes that contain the fake eth/weth pool, add an extra hop
-    const currentRouteContainsFakeV4Pool = currentPath.some(
-      pool =>
-        pool.protocol === Protocol.V4 &&
-        (pool as unknown as V4Pool).tickSpacing === FAKE_TICK_SPACING
+    const currentRouteContainsFakeV4Pool = currentPath.some(pool =>
+      isV4EthWethFakePool(pool)
     );
     const baseMaxHops = useExtendedHops
       ? this.serviceConfig.RouteFinder.MaxHopsExtended

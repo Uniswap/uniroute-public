@@ -1,7 +1,7 @@
 import {ADDRESS_ZERO} from '@uniswap/v3-sdk';
 import {ChainId} from '../../lib/config';
 import {ZLCA_HOOKS_PER_CHAIN} from '../../lib/poolCaching/util/hooksAddressesAllowlist';
-import {FAKE_TICK_SPACING} from '../../lib/poolUtils';
+import {isV4EthWethFakePool} from '../../lib/poolUtils';
 import {Pool} from '../../models/pool/Pool';
 import {Protocol} from '../../models/pool/Protocol';
 import {V4Pool} from '../../models/pool/V4Pool';
@@ -71,7 +71,7 @@ export function zeroCrossingQuoterGas(
   let realV4Hops = 0;
   for (const pool of path) {
     if (pool instanceof V4Pool) {
-      if (pool.tickSpacing === FAKE_TICK_SPACING) {
+      if (isV4EthWethFakePool(pool)) {
         // ETH/WETH wrap or unwrap step, a fixed charge in the MixedQuoterV2.
         // The V4Quoter cannot quote it, so a pure V4 route never has one.
         if (quoter === 'v4') return undefined;
