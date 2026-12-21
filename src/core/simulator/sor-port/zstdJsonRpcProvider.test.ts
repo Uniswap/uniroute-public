@@ -7,10 +7,15 @@ import {
   MIN_BLOCK_NUMBER_HEADER,
   MIN_ZSTD_REQUEST_BYTES,
   MinBlockFloorJsonRpcProvider,
+  UNIRPC_429_RESENDS,
+  UNIRPC_BOUNDED_429_RESENDS,
   withBalanceOverride,
   ZstdJsonRpcProvider,
 } from './balanceOverride';
-import {findJsonRpcError} from './simulationErrorBreakDown';
+import {
+  findJsonRpcError,
+  isSimulationBackendUnavailable,
+} from './simulationErrorBreakDown';
 
 const CHAIN_ID = ChainId.ROBINHOOD;
 const TARGET = '0x' + '1'.repeat(40);
@@ -321,6 +326,53 @@ describe('ZstdJsonRpcProvider', () => {
       expect(received[0].headers[MIN_BLOCK_NUMBER_HEADER.toLowerCase()]).toBe(
         '12345678'
       );
+    });
+
+    it('resends a 429 a bounded number of times, then rejects it as an unavailable backend', async () => {
+      httpStatus = 429;
+      const rpc = new MinBlockFloorJsonRpcProvider(
+        {url, ...UNIRPC_BOUNDED_429_RESENDS},
+        CHAIN_ID
+      );
+
+      const error = await rpc
+        .send('eth_call', ethCall(LARGE_CALLDATA))
+        .catch((caught: unknown) => caught);
+
+      expect(received).toHaveLength(UNIRPC_429_RESENDS + 1);
+      expect(errorCode(error)).toBe('SERVER_ERROR');
+      expect(fieldOf(error, 'status')).toBe(429);
+      expect(isSimulationBackendUnavailable(error)).toBe(true);
+    });
+
+    it('keeps the 429 resend bound on the block-floor and seeded-balance providers built from it', async () => {
+      httpStatus = 429;
+      const rpc = new MinBlockFloorJsonRpcProvider(
+        {url, ...UNIRPC_BOUNDED_429_RESENDS},
+        CHAIN_ID
+      );
+      const seeded = withBalanceOverride(rpc, CHAIN_ID, TARGET);
+
+      await Promise.allSettled([
+        rpc.send('eth_call', [{to: TARGET, data: SMALL_CALLDATA}, '0xbc614e']),
+        seeded.send('eth_call', ethCall(SMALL_CALLDATA)),
+      ]);
+
+      expect(received).toHaveLength(2 * (UNIRPC_429_RESENDS + 1));
+    });
+
+    it('resends a 429 past the bound without the settings, which is what they cap', async () => {
+      httpStatus = 429;
+      const rpc = new MinBlockFloorJsonRpcProvider(
+        {url, throttleSlotInterval: 1},
+        CHAIN_ID
+      );
+
+      await rpc
+        .send('eth_call', ethCall(SMALL_CALLDATA))
+        .catch(() => undefined);
+
+      expect(received.length).toBeGreaterThan(UNIRPC_429_RESENDS + 1);
     });
 
     it('keeps zstd both ways on the seeded-balance provider built from it', async () => {

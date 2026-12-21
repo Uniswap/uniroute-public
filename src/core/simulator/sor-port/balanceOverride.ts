@@ -2,6 +2,7 @@ import {JsonRpcProvider, StaticJsonRpcProvider} from '@ethersproject/providers';
 import {_fetchData} from '@ethersproject/web';
 import {constants} from 'ethers';
 import {LRUCache} from 'lru-cache';
+import {setTimeout as delay} from 'node:timers/promises';
 import {
   constants as zlibConstants,
   zstdCompressSync,
@@ -73,6 +74,35 @@ const ZSTD_OPTIONS = {params: {[zlibConstants.ZSTD_c_compressionLevel]: 1}};
 
 const JSON_CONTENT_TYPE = 'application/json';
 const ZSTD_CONTENT_ENCODING = 'zstd';
+
+/** How many times a unirpc-go provider resends a call answered with HTTP 429. */
+export const UNIRPC_429_RESENDS = 2;
+const UNIRPC_429_RESEND_BASE_DELAY_MS = 100;
+
+/**
+ * Connection settings for the unirpc-go providers built in dependencies.ts: a
+ * call answered HTTP 429 is resent at most UNIRPC_429_RESENDS times, after a
+ * wait of 100-200 ms and then 200-400 ms, and then rejects as a SERVER_ERROR
+ * with status 429. ethers v5 otherwise resends a 429 up to 12 times inside the
+ * one UniRpcTimeoutInMilliseconds timer, and every resend goes back through
+ * unirpc-go's cross-provider failover onto providers that are already
+ * refusing; the short bounded wait still lets a gas-price, pool-state or
+ * simulation read ride out a brief refusal. The wait is taken here because
+ * ethers' own backoff before the first resend is zero. Whether a failed quote
+ * batch is sent again is the quote fetcher's call.
+ */
+export const UNIRPC_BOUNDED_429_RESENDS = {
+  throttleLimit: UNIRPC_429_RESENDS + 1,
+  throttleCallback: async (attempt: number): Promise<boolean> => {
+    if (attempt >= UNIRPC_429_RESENDS) {
+      return false;
+    }
+    await delay(
+      UNIRPC_429_RESEND_BASE_DELAY_MS * 2 ** attempt * (1 + Math.random())
+    );
+    return true;
+  },
+} as const;
 
 /**
  * A StaticJsonRpcProvider for unirpc-go that compresses both directions with

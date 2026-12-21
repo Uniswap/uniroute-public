@@ -281,11 +281,15 @@ function isUnevaluatedJsonRpcError(jsonRpcError: Record<string, unknown>) {
   );
 }
 
+const HTTP_TOO_MANY_REQUESTS = 429;
+
 // ethers wraps both HTTP-level failures and JSON-RPC error responses as
-// SERVER_ERROR. A 5xx status, a missing or unparseable JSON-RPC error object,
-// unirpc-go's all-providers-failed error, or a limit-exceeded refusal means
-// the backend never evaluated the transaction; any other JSON-RPC error means
-// it did.
+// SERVER_ERROR. A 5xx or 429 status, a missing or unparseable JSON-RPC error
+// object, unirpc-go's all-providers-failed error, or a limit-exceeded refusal
+// means the backend never evaluated the transaction; any other JSON-RPC error
+// means it did. A 429 is checked by status because vendors put their own
+// JSON-RPC error in its body (Alchemy's code 429), which says nothing about
+// the transaction.
 function isTransportServerError(value: unknown): boolean {
   if (!hasEthersErrorCode(value, utils.Logger.errors.SERVER_ERROR)) {
     return false;
@@ -293,7 +297,8 @@ function isTransportServerError(value: unknown): boolean {
   if (
     isRecord(value) &&
     typeof value.status === 'number' &&
-    value.status >= HTTP_SERVER_ERROR_MIN_STATUS
+    (value.status >= HTTP_SERVER_ERROR_MIN_STATUS ||
+      value.status === HTTP_TOO_MANY_REQUESTS)
   ) {
     return true;
   }
@@ -321,6 +326,27 @@ export function isSimulationBackendUnavailable(error: unknown): boolean {
     hasEthersErrorCode(transportError, utils.Logger.errors.NETWORK_ERROR) ||
     isTransportServerError(transportError)
   );
+}
+
+/**
+ * True when the RPC backend refused the call for rate or quota rather than
+ * failing it: an HTTP 429 (unirpc-go passes a provider's 429 on when every
+ * provider answered unhealthily) or a JSON-RPC limit-exceeded answer. Sending
+ * the same calls again only adds to the load that caused the refusal.
+ */
+export function isUpstreamRateLimitRefusal(error: unknown): boolean {
+  const transportError = unwrapCallException(error);
+  if (!hasEthersErrorCode(transportError, utils.Logger.errors.SERVER_ERROR)) {
+    return false;
+  }
+  if (
+    isRecord(transportError) &&
+    transportError.status === HTTP_TOO_MANY_REQUESTS
+  ) {
+    return true;
+  }
+  const jsonRpcError = findJsonRpcError(transportError);
+  return jsonRpcError !== undefined && isProviderLimitRefusal(jsonRpcError);
 }
 
 type SimulationExceptionLogFields = {

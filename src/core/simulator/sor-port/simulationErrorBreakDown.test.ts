@@ -12,9 +12,13 @@ import {
   extractRevertData,
   isRouterBalanceFloorRevert,
   isSimulationBackendUnavailable,
+  isUpstreamRateLimitRefusal,
 } from './simulationErrorBreakDown';
 import {
+  ALCHEMY_THROUGHPUT_EXCEEDED,
   captureEthersRpcError,
+  captureUniRpcProviderError,
+  ethersCallTimeoutError,
   FEE_CAP_BELOW_BASE_FEE,
   GATEWAY_BAD_GATEWAY,
   HTML_ERROR_PAGE,
@@ -22,6 +26,7 @@ import {
   NODE_HEADER_NOT_FOUND,
   RpcErrorReply,
   UNIRPC_ALL_PROVIDERS_FAILED,
+  UPSTREAM_TOO_MANY_REQUESTS,
   VENDOR_RATE_LIMITED,
 } from '../../../../tests/test-utils/ethersRpcErrors';
 import {SimulationStatus} from '../ISimulator';
@@ -343,6 +348,31 @@ describe('classifySimulationException with errors thrown by ethers', () => {
   });
 });
 
+describe('a vendor 429 with a JSON-RPC error body, through the unirpc-go provider', () => {
+  it.each([
+    {name: 'eth_simulateV1', call: simulateV1Call},
+    {name: 'eth_estimateGas', call: estimateGasCall},
+  ])('classifies $name as SYSTEM_DOWN, not a failed swap', async ({call}) => {
+    const error = await captureUniRpcProviderError(
+      ALCHEMY_THROUGHPUT_EXCEEDED,
+      call
+    );
+
+    expect(classifySimulationException(error, USDC_ADDRESS, WETH_ADDRESS)).toBe(
+      SimulationStatus.SYSTEM_DOWN
+    );
+  });
+
+  it('reads a balance check as an unavailable backend', async () => {
+    const error = await captureUniRpcProviderError(
+      ALCHEMY_THROUGHPUT_EXCEEDED,
+      balanceOfCall
+    );
+
+    expect(isSimulationBackendUnavailable(error)).toBe(true);
+  });
+});
+
 describe('isSimulationBackendUnavailable with errors thrown by ethers', () => {
   const cases: Array<{
     name: string;
@@ -567,5 +597,50 @@ describe('decodeAmountLimitRevert', () => {
       .encodeErrorResult('V4TooLittleReceived', [1n, 2n])
       .slice(0, 10 + 64);
     expect(decodeAmountLimitRevert(truncated)).toBeUndefined();
+  });
+});
+
+describe('isUpstreamRateLimitRefusal with errors thrown by the unirpc-go provider', () => {
+  const multicall = (provider: JsonRpcProvider) =>
+    provider.call({to: WETH_ADDRESS, data: '0x1749e1e3'});
+
+  it.each([
+    {
+      name: "a provider's HTTP 429 passed on by unirpc-go",
+      reply: UPSTREAM_TOO_MANY_REQUESTS,
+    },
+    {
+      name: "Alchemy's HTTP 429 with its JSON-RPC error body",
+      reply: ALCHEMY_THROUGHPUT_EXCEEDED,
+    },
+    {name: 'a vendor limit-exceeded answer', reply: VENDOR_RATE_LIMITED},
+  ])('is true for $name', async ({reply}) => {
+    const error = await captureUniRpcProviderError(reply, multicall);
+
+    expect(isUpstreamRateLimitRefusal(error)).toBe(true);
+    expect(isSimulationBackendUnavailable(error)).toBe(true);
+  });
+
+  it.each([
+    {name: 'a 502 from the gateway', reply: GATEWAY_BAD_GATEWAY},
+    {
+      name: 'unirpc-go all-providers-failed',
+      reply: UNIRPC_ALL_PROVIDERS_FAILED,
+    },
+    {
+      name: 'a fee cap below the base fee, which shares -32005',
+      reply: FEE_CAP_BELOW_BASE_FEE,
+    },
+    {name: 'a node-side header-not-found', reply: NODE_HEADER_NOT_FOUND},
+  ])('is false for $name', async ({reply}) => {
+    const error = await captureUniRpcProviderError(reply, multicall);
+
+    expect(isUpstreamRateLimitRefusal(error)).toBe(false);
+  });
+
+  it('is false for a client timeout', () => {
+    expect(isUpstreamRateLimitRefusal(ethersCallTimeoutError(6000))).toBe(
+      false
+    );
   });
 });

@@ -957,6 +957,8 @@ export enum MetricFailureReason {
   TRANSIENT_RETRY_EXHAUSTED = 'exhausted',
   /** The attempt resending transient quote batches threw before it settled. */
   TRANSIENT_RETRY_FAILED = 'resend_failed',
+  /** Transient quote batches the upstream refused for rate were not resent. */
+  TRANSIENT_RETRY_RATE_LIMITED = 'rate_limited',
   /** The quote's caller stopped waiting (route timeout, disconnect, deadline). */
   CALLER_ABORTED = 'caller_aborted',
   /** A periodic pass was skipped because the previous one is still running. */
